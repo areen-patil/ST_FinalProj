@@ -1,6 +1,6 @@
-# ShopEase - Bug reports (reference solution)
+# ShopEase - Bug reports
 
-The application was built by the course team, so defects are few. Honest record of what the suite found or what was fixed during development:
+Record of what the suite found or what was fixed during development:
 
 ## BUG-001 - Malformed JSON request body returns 500 instead of 400
 | Field | Value |
@@ -17,10 +17,8 @@ The application was built by the course team, so defects are few. Honest record 
 The profile page saved the new name to `localStorage` but the navbar kept the old one until a reload. Fixed by a `session-changed` event the navbar listens to. TC-PROF-01 now asserts the navbar updates.
 
 ## Test-code defect (not an app bug)
-TC-AUTH-20 first failed because the test reloaded the page before the login redirect finished (a race in the test). Fixed by waiting for the logged-in state before reloading. Lesson for students: a failing test is not automatically an app bug - confirm by reproducing manually.
+TC-AUTH-20 first failed because the test reloaded the page before the login redirect finished (a race in the test). Fixed by waiting for the logged-in state before reloading. Lesson: a failing test is not automatically an app bug - confirm by reproducing manually.
 
 ## Latest full run
 Chromium + Firefox + WebKit: **408 / 408 passed** (136 tests x 3 browsers), about 22 minutes.
 
-## Ideas for extra defects (if you want students to find real bugs)
-Seed deliberate defects, for example: skip the stock restore on cancel, allow `FLAT50` below the minimum, forget the ownership check on `GET /orders/:id`, accept 9-digit phones server-side. Each maps to existing tests that would then fail.

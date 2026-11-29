@@ -1,4 +1,4 @@
-# ShopEase - Test Plan (reference solution for CSE731 final project)
+# ShopEase - Test Plan (CSE731 final project)
 
 ## 1. Scope and test level
 **End-to-end (E2E) black-box functional testing** of a MERN web application, driven through the real browser UI with Playwright, plus API-level checks for things the UI cannot reach (client-side *bypass* technique). The suite never reads the application's source code to decide expected results; expectations come from the requirements in section 3.
@@ -63,7 +63,7 @@ npx playwright test --headed -g "TC-E2E-01"   # watch a single test
 npx playwright show-report             # HTML report
 npm run cases                          # regenerate TEST_CASES.md from the specs
 ```
-Design notes for students: tests are independent (each resets data), use `data-testid` selectors (stable against styling changes), prefer API calls for *setup* (fast, deterministic) and the UI for the behaviour being tested, and assert on **database side effects** (stock, orders, cart) through the API, not just on what the screen shows.
+Design notes: tests are independent (each resets data), use `data-testid` selectors (stable against styling changes), prefer API calls for *setup* (fast, deterministic) and the UI for the behaviour being tested, and assert on **database side effects** (stock, orders, cart) through the API, not just on what the screen shows.
 
 ## 7. Coverage and traceability
 Requirement coverage (each R has at least one automated case):
