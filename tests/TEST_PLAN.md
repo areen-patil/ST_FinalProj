@@ -33,6 +33,7 @@ Out of scope (and why):
 | R10 | Admin can add/edit/delete products and move orders through legal states only | Add/edit records |
 | R11 | Unauthenticated or unauthorized users cannot reach protected pages or data (UI **and** server) | Unauthorized access |
 | R12 | Invalid input is rejected by the server even if the UI check is bypassed | Form validation |
+| R14 | The server never crashes (HTTP 500) on unexpected data types, and stays consistent when identical requests arrive at the same moment | Robustness |
 | R13 | Network failures and server errors are reported to the user, leave data unchanged, and are recoverable | Network failures |
 
 ## 4. Test design techniques used
@@ -47,6 +48,8 @@ Out of scope (and why):
 | **Client-side: session-data based** | Missing / corrupt / expired / forged tokens, role tampering in `localStorage` (TC-NEG-S01..S14) |
 | **Client-side: bypass** | Direct API calls skipping UI validation (TC-NEG-B01..B12) |
 | **Fault injection** | `page.route().abort()/fulfill(500)/delay`, offline mode (TC-NEG-N01..N10) |
+| **Concurrency / race testing** | Parallel identical requests: registration, checkout, cart, cancel (TC-ROB-01..05) |
+| **Wrong-type input (error guessing)** | Numbers/objects/null where strings are expected (TC-ROB-06..11), bcrypt 72-byte limit (TC-ROB-12) |
 | **Cross-browser** | Whole suite on Chromium, Firefox, WebKit |
 
 ## 5. Test data
@@ -83,6 +86,7 @@ Requirement coverage (each R has at least one automated case):
 | R11 | TC-NEG-S01..S14, TC-NEG-B05, B06 |
 | R12 | TC-NEG-B01..B12 |
 | R13 | TC-NEG-N01..N10, TC-E2E-24 |
+| R14 | TC-ROB-01..14 (9 currently fail - see BUG_REPORTS.md) |
 
 The full generated list is in `TEST_CASES.md`; results per run are in `playwright-report/` and `results/results.json`.
 

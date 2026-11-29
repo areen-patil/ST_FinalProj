@@ -138,5 +138,19 @@
 | TC-REV-02 | Reviews | a customer who did not buy the product cannot review it | 03-products.spec.js |
 | TC-REV-03 | Reviews | guests do not see the review form | 03-products.spec.js |
 | TC-REV-04 | Reviews | a second review of the same product is rejected | 03-products.spec.js |
+| TC-ROB-01 | Robustness | six simultaneous registrations with the same email -> exactly one account, no 500 | 08-robustness.spec.js |
+| TC-ROB-02 | Robustness | the same cart submitted six times at the same moment creates only one order | 08-robustness.spec.js |
+| TC-ROB-03 | Robustness | (control) two customers racing for the last units - stock never goes negative | 08-robustness.spec.js |
+| TC-ROB-04 | Robustness | simultaneous add-to-cart requests never produce a server error or exceed 10 units | 08-robustness.spec.js |
+| TC-ROB-05 | Robustness | cancelling the same order six times at the same moment restores stock only once | 08-robustness.spec.js |
+| TC-ROB-06 | Robustness | checkout with a numeric full name / street | 08-robustness.spec.js |
+| TC-ROB-07 | Robustness | checkout with shippingAddress = null | 08-robustness.spec.js |
+| TC-ROB-08 | Robustness | product description sent as an object | 08-robustness.spec.js |
+| TC-ROB-09 | Robustness | product price below one cent (0.005) | 08-robustness.spec.js |
+| TC-ROB-10 | Robustness | review comment sent as an object | 08-robustness.spec.js |
+| TC-ROB-11 | Robustness | profile address sent as an object | 08-robustness.spec.js |
+| TC-ROB-12 | Robustness | passwords longer than 72 bytes must not be silently truncated (bcrypt limit) | 08-robustness.spec.js |
+| TC-ROB-13 | Robustness | product names with HTML/script are rendered as text, not executed (XSS) | 08-robustness.spec.js |
+| TC-ROB-14 | Robustness | an order keeps the price paid even if the admin changes the product price later | 08-robustness.spec.js |
 
-Total: 136 test cases (per browser).
+Total: 150 test cases (per browser).
