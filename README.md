@@ -1,6 +1,6 @@
 # ShopEase - MERN e-commerce web application
 
-ShopEase is a full-stack e-commerce application built with **MongoDB, Express, React (Vite) and Node.js**. It was developed by one of the team members in an earlier course and is used here as the **system under test** for the CSE731 Software Testing final project. Its features were not changed for testing; the only additions are an opt-in test-reset endpoint and fixes for two defects found by the suite (see `tests/BUG_REPORTS.md`). The end-to-end test suite (Playwright) and all testing documents live in [`tests/`](tests/).
+ShopEase is a full-stack e-commerce application built with **MongoDB, Express, React (Vite) and Node.js**. The end-to-end test suite (Playwright) and all testing documents live in [`tests/`](tests/).
 
 | Document | Contents |
 |---|---|
