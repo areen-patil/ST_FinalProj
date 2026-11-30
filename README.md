@@ -2,16 +2,6 @@
 
 ShopEase is a full-stack e-commerce application built with **MongoDB, Express, React (Vite) and Node.js**. The end-to-end test suite (Playwright) and all testing documents live in [`tests/`](tests/).
 
-| Document | Contents |
-|---|---|
-| [`tests/TEST_PLAN.md`](tests/TEST_PLAN.md) | Scope, tool choice, requirements, test design techniques, traceability |
-| [`tests/TEST_CASES.md`](tests/TEST_CASES.md) | Full list of the 216 test cases (generated from the specs) |
-| [`tests/BUG_REPORTS.md`](tests/BUG_REPORTS.md) | Defects found by the suite |
-| [`tests/TEST_RESULTS.md`](tests/TEST_RESULTS.md) | Execution summary: pass/fail rates per browser, browser versions |
-| [`tests/PAGE_FLOW_COVERAGE.md`](tests/PAGE_FLOW_COVERAGE.md) | Page and transition coverage of the UI navigation graph |
-| [`tests/MUTATION_RESULTS.md`](tests/MUTATION_RESULTS.md) | Mutation testing: 35 injected faults, which tests killed them, mutation score |
-| [`report/report.tex`](report/report.tex) | Project report (LaTeX source for Overleaf, with the HTML-report screenshots) |
-
 ## 1. Installation
 
 ### Prerequisites
