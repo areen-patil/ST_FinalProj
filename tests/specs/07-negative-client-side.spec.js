@@ -4,7 +4,7 @@
 //   B) BYPASS             : skip the UI's validation and call the API directly with illegal data,
 //                           proving the server does not trust the client.
 //   C) NETWORK FAILURE    : abort / fail / delay requests with page.route().
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 import {
   resetDb, apiRegister, apiLogin, setSession, buy, getProduct, apiAddToCart, forgeToken, ADMIN, ADDRESS, VALID_CARD, API, auth,
   fillCheckout,
@@ -219,6 +219,18 @@ test.describe('B. Bypass client-side validation', () => {
   test('TC-NEG-B12: malformed JSON body returns a client error, not a crash', async ({ request }) => {
     const r = await request.post(`${API}/auth/login`, { headers: { 'Content-Type': 'application/json' }, data: '{"email": ' });
     expect(r.status()).toBe(400);
+  });
+
+  // added after mutation analysis (mutant M25 survived: TC-NEG-B01 only sent a password that was also too short)
+  test('TC-NEG-B13: each password rule is enforced by the server on its own (no digit, no letter, 7 chars)', async ({ request }) => {
+    const reg = (password) => request.post(`${API}/auth/register`, { data: { name: 'Rule Tester', email: `rule${Date.now()}${Math.random().toString(36).slice(2, 6)}@test.com`, password } });
+    for (const weak of ['abcdefgh', '12345678', 'abc1234']) {
+      expect((await reg(weak)).status(), `"${weak}" must be refused`).toBe(400);
+    }
+    expect((await reg('abcdefg1')).status()).toBe(201); // 8 chars, letter + digit: accepted
+    const u = await apiRegister(request);
+    const change = await request.put(`${API}/auth/profile`, { headers: auth(u), data: { currentPassword: u.password, newPassword: 'abcdefgh' } });
+    expect(change.status()).toBe(400);
   });
 });
 

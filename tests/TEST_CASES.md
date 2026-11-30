@@ -2,6 +2,30 @@
 
 | ID | Area | Test case | Spec file |
 |---|---|---|---|
+| TC-AC-01 | Access control | GET /products - catalogue is public | 09-access-control.spec.js |
+| TC-AC-02 | Access control | GET /products/:id - product detail is public | 09-access-control.spec.js |
+| TC-AC-03 | Access control | GET /products/:id/reviews - reviews are public | 09-access-control.spec.js |
+| TC-AC-04 | Access control | POST /products - only admin can create products | 09-access-control.spec.js |
+| TC-AC-05 | Access control | PUT /products/:id - only admin can edit products | 09-access-control.spec.js |
+| TC-AC-06 | Access control | DELETE /products/:id - only admin can delete products | 09-access-control.spec.js |
+| TC-AC-07 | Access control | GET /auth/me - any logged-in user, not guests | 09-access-control.spec.js |
+| TC-AC-08 | Access control | PUT /auth/profile - any logged-in user, not guests | 09-access-control.spec.js |
+| TC-AC-09 | Access control | GET /cart - any logged-in user, not guests | 09-access-control.spec.js |
+| TC-AC-10 | Access control | POST /cart/items - any logged-in user, not guests | 09-access-control.spec.js |
+| TC-AC-11 | Access control | GET /orders - any logged-in user (own orders only) | 09-access-control.spec.js |
+| TC-AC-12 | Access control | GET /orders/:id - owner and admin only | 09-access-control.spec.js |
+| TC-AC-13 | Access control | POST /orders/:id/cancel - owner only | 09-access-control.spec.js |
+| TC-AC-14 | Access control | POST /products/:id/reviews - only a customer who bought it | 09-access-control.spec.js |
+| TC-AC-15 | Access control | GET /admin/stats - admin only | 09-access-control.spec.js |
+| TC-AC-16 | Access control | GET /admin/orders - admin only | 09-access-control.spec.js |
+| TC-AC-17 | Access control | GET /admin/users - admin only | 09-access-control.spec.js |
+| TC-AC-18 | Access control | PUT /admin/orders/:id/status - admin only | 09-access-control.spec.js |
+| TC-AC-19 | Access control | guest is sent to login from every protected page | 09-access-control.spec.js |
+| TC-AC-20 | Access control | customer can open customer pages but gets 403 on /admin | 09-access-control.spec.js |
+| TC-AC-21 | Access control | admin can open every page, including /admin | 09-access-control.spec.js |
+| TC-AC-22 | Access control | role cannot be set by the client at registration or in the profile | 09-access-control.spec.js |
+| TC-AC-23 | Access control | server-controlled fields (order status, totals, rating) cannot be set by the client | 09-access-control.spec.js |
+| TC-AC-24 | Access control | password hashes never appear in any API response | 09-access-control.spec.js |
 | TC-ADM-01 | Admin | dashboard shows platform statistics | 06-admin.spec.js |
 | TC-ADM-02 | Admin | admin can add a product, and it appears in the shop | 06-admin.spec.js |
 | TC-ADM-03 | Admin | admin can edit price and stock; the database is updated | 06-admin.spec.js |
@@ -19,6 +43,7 @@
 | TC-ADM-15 | Admin | customer can no longer cancel once the order is shipped | 06-admin.spec.js |
 | TC-ADM-16 | Admin | revenue on the dashboard counts the order; cancelled orders are excluded | 06-admin.spec.js |
 | TC-ADM-17 | Admin | user list shows registered customers | 06-admin.spec.js |
+| TC-ADM-18 | Admin | a shipped order cannot be cancelled by the admin (UI offers only "Mark delivered", API refuses) | 06-admin.spec.js |
 | TC-AUTH-01 | Authentication | new user can register and is logged in | 01-auth.spec.js |
 | TC-AUTH-02 | Authentication | registering an existing email shows an error | 01-auth.spec.js |
 | TC-AUTH-03 | Authentication | email is case-insensitive for duplicates and login | 01-auth.spec.js |
@@ -54,6 +79,7 @@
 | TC-CART-10 | Cart | cart is stored on the server and survives logout/login | 04-cart.spec.js |
 | TC-CART-11 | Cart | carts are private - another user starts with an empty cart | 04-cart.spec.js |
 | TC-CART-12 | Cart | when an admin deletes a product it disappears from carts | 04-cart.spec.js |
+| TC-CART-13 | Cart | the server refuses an 11th unit added in a second request (bypassing the product page) | 04-cart.spec.js |
 | TC-E2E-01 | Checkout / E2E | full purchase journey - register, search, add to cart, pay by card, view order | 05-checkout-e2e.spec.js |
 | TC-E2E-02 | Checkout / E2E | cash on delivery order needs no card details | 05-checkout-e2e.spec.js |
 | TC-E2E-03 | Checkout / E2E | coupon SAVE10 reduces the total correctly | 05-checkout-e2e.spec.js |
@@ -78,6 +104,31 @@
 | TC-E2E-22 | Checkout / E2E | dismissing the cancel confirmation keeps the order | 05-checkout-e2e.spec.js |
 | TC-E2E-23 | Checkout / E2E | a cancelled order cannot be cancelled again (API state rule) | 05-checkout-e2e.spec.js |
 | TC-E2E-24 | Checkout / E2E | double-clicking "Place order" creates only one order | 05-checkout-e2e.spec.js |
+| TC-E2E-25 | Checkout / E2E | boundary - an order of exactly $100.00 ships free; shipping is decided after the discount | 05-checkout-e2e.spec.js |
+| TC-E2E-26 | Checkout / E2E | boundary - FLAT50 is accepted at exactly its $200.00 minimum | 05-checkout-e2e.spec.js |
+| TC-E2E-27 | Checkout / E2E | stock conflict at checkout tells the customer how many units are left | 05-checkout-e2e.spec.js |
+| TC-MET-01 | Metamorphic | changing the letter case of a search term does not change the result set | 10-metamorphic.spec.js |
+| TC-MET-02 | Metamorphic | making a search term longer can only shrink the result set (subset relation) | 10-metamorphic.spec.js |
+| TC-MET-03 | Metamorphic | sorting by price ascending is the reverse of sorting descending | 10-metamorphic.spec.js |
+| TC-MET-04 | Metamorphic | concatenating all pages gives the full list for every page size | 10-metamorphic.spec.js |
+| TC-MET-05 | Metamorphic | the categories partition the catalogue (disjoint, union = all) | 10-metamorphic.spec.js |
+| TC-MET-06 | Metamorphic | splitting a price range in two gives the same products as the whole range | 10-metamorphic.spec.js |
+| TC-MET-07 | Metamorphic | the in-stock filter equals the full list minus out-of-stock products, for every category | 10-metamorphic.spec.js |
+| TC-MET-08 | Metamorphic | the UI shows the same products as the API for the same query, and the case relation holds in the UI | 10-metamorphic.spec.js |
+| TC-MET-09 | Metamorphic | adding 2 units at once gives the same cart as adding 1 unit twice | 10-metamorphic.spec.js |
+| TC-MET-10 | Metamorphic | the order in which items are added does not change any total | 10-metamorphic.spec.js |
+| TC-MET-11 | Metamorphic | doubling every quantity doubles the subtotal and the percentage discount | 10-metamorphic.spec.js |
+| TC-MET-12 | Metamorphic | adding an item and removing it again restores the original cart (inverse operations) | 10-metamorphic.spec.js |
+| TC-MET-13 | Metamorphic | placing an order and cancelling it restores stock and revenue (inverse operations) | 10-metamorphic.spec.js |
+| TC-MET-14 | Metamorphic | the same cart priced three ways (checkout page, preview API, placed order) gives the same totals | 10-metamorphic.spec.js |
+| TC-NAV-01 | Page flow | guest moves between the login and register forms with their links and the navbar | 12-page-flow.spec.js |
+| TC-NAV-02 | Page flow | guest opening /cart logs in and is returned to /cart | 12-page-flow.spec.js |
+| TC-NAV-03 | Page flow | guest opening /checkout logs in and is returned to /checkout | 12-page-flow.spec.js |
+| TC-NAV-04 | Page flow | guest opening /profile logs in and is returned to /profile | 12-page-flow.spec.js |
+| TC-NAV-05 | Page flow | admin deep link to /admin survives login; navbar reaches Admin and Profile | 12-page-flow.spec.js |
+| TC-NAV-06 | Page flow | guest opening an order link is sent to login (route guard on /orders/:id) | 12-page-flow.spec.js |
+| TC-NAV-07 | Page flow | cart links - product name opens the product, empty cart offers "Continue shopping" | 12-page-flow.spec.js |
+| TC-NAV-08 | Page flow | checkout with an empty cart offers a "Shop now" link back to the catalogue | 12-page-flow.spec.js |
 | TC-NEG-B01 | Negative (client-side) | weak password / bad email accepted by UI rules are still rejected by the server | 07-negative-client-side.spec.js |
 | TC-NEG-B02 | Negative (client-side) | NoSQL-injection style login payload is rejected | 07-negative-client-side.spec.js |
 | TC-NEG-B03 | Negative (client-side) | cart quantity edge values are rejected server-side (0, 11, 1.5, "2", -1) | 07-negative-client-side.spec.js |
@@ -90,6 +141,7 @@
 | TC-NEG-B10 | Negative (client-side) | review API validation (rating range, comment length, purchase required) | 07-negative-client-side.spec.js |
 | TC-NEG-B11 | Negative (client-side) | list query edge values - bad price filter 400, huge limit capped, page 0 treated as 1 | 07-negative-client-side.spec.js |
 | TC-NEG-B12 | Negative (client-side) | malformed JSON body returns a client error, not a crash | 07-negative-client-side.spec.js |
+| TC-NEG-B13 | Negative (client-side) | each password rule is enforced by the server on its own (no digit, no letter, 7 chars) | 07-negative-client-side.spec.js |
 | TC-NEG-N01 | Negative (client-side) | product list request aborted -> error + Retry recovers | 07-negative-client-side.spec.js |
 | TC-NEG-N02 | Negative (client-side) | server error 500 on product list shows the error message | 07-negative-client-side.spec.js |
 | TC-NEG-N03 | Negative (client-side) | login request aborted shows a network error and keeps the user on the form | 07-negative-client-side.spec.js |
@@ -111,9 +163,9 @@
 | TC-NEG-S09 | Negative (client-side) | expired (but correctly signed) token is rejected | 07-negative-client-side.spec.js |
 | TC-NEG-S10 | Negative (client-side) | token signed with the wrong secret and role=admin is rejected (forgery) | 07-negative-client-side.spec.js |
 | TC-NEG-S11 | Negative (client-side) | removing the token mid-session blocks the next protected navigation | 07-negative-client-side.spec.js |
-| TC-NEG-S12 | Negative (client-side) | IDOR - a user cannot open another user\'s order (UI and API) | 07-negative-client-side.spec.js |
-| TC-NEG-S13 | Negative (client-side) | IDOR - a user cannot cancel another user\'s order | 07-negative-client-side.spec.js |
-| TC-NEG-S14 | Negative (client-side) | a deleted user\'s still-valid token no longer works | 07-negative-client-side.spec.js |
+| TC-NEG-S12 | Negative (client-side) | IDOR - a user cannot open another user's order (UI and API) | 07-negative-client-side.spec.js |
+| TC-NEG-S13 | Negative (client-side) | IDOR - a user cannot cancel another user's order | 07-negative-client-side.spec.js |
+| TC-NEG-S14 | Negative (client-side) | a deleted user's still-valid token no longer works | 07-negative-client-side.spec.js |
 | TC-PROD-01 | Catalogue | first page shows 8 of 12 products with pager | 03-products.spec.js |
 | TC-PROD-02 | Catalogue | pagination - next page shows the remaining 4 products | 03-products.spec.js |
 | TC-PROD-03 | Catalogue | search by name (case-insensitive, partial) | 03-products.spec.js |
@@ -152,5 +204,19 @@
 | TC-ROB-12 | Robustness | passwords longer than 72 bytes must not be silently truncated (bcrypt limit) | 08-robustness.spec.js |
 | TC-ROB-13 | Robustness | product names with HTML/script are rendered as text, not executed (XSS) | 08-robustness.spec.js |
 | TC-ROB-14 | Robustness | an order keeps the price paid even if the admin changes the product price later | 08-robustness.spec.js |
+| TC-SR-01 | Session replay | a token captured before logout is rejected after logout | 09-access-control.spec.js |
+| TC-SR-02 | Session replay | a session copied to another browser stops working when the victim logs out | 09-access-control.spec.js |
+| TC-SR-03 | Session replay | a token issued before a password change is rejected afterwards | 09-access-control.spec.js |
+| TC-SR-04 | Session replay | a captured login request stops working after the password is changed | 09-access-control.spec.js |
+| TC-SR-05 | Session replay | replaying a captured checkout request does not create a second order | 09-access-control.spec.js |
+| TC-SR-06 | Session replay | replaying a captured cancel request does not restore stock twice | 09-access-control.spec.js |
+| TC-SR-07 | Session replay | replaying a captured review submission does not add a second review | 09-access-control.spec.js |
+| TC-SR-08 | Session replay | replaying a captured admin status change does not apply it twice | 09-access-control.spec.js |
+| TC-WF-01 | Multi-actor workflow | order lifecycle across customer and admin - order, ship, deliver, then review | 11-workflows.spec.js |
+| TC-WF-02 | Multi-actor workflow | restock workflow - out of stock, admin restocks, customer buys | 11-workflows.spec.js |
+| TC-WF-03 | Multi-actor workflow | admin changes the price while the item is in a customer cart - customer pays the current price | 11-workflows.spec.js |
+| TC-WF-04 | Multi-actor workflow | admin deletes a product while the customer is on the checkout page - no order is created | 11-workflows.spec.js |
+| TC-WF-05 | Multi-actor workflow | customer cancels while the admin has the order open - the admin cannot ship a cancelled order | 11-workflows.spec.js |
+| TC-WF-06 | Multi-actor workflow | session expires in the middle of checkout - user logs in again and completes the order with the cart intact | 11-workflows.spec.js |
 
-Total: 150 test cases (per browser).
+Total: 216 test cases (per browser).

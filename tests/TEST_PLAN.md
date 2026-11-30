@@ -6,8 +6,7 @@
 Out of scope (and why):
 | Technique | Why it is not used here |
 |---|---|
-| Line / branch coverage | Measures source-code execution; suits unit tests. E2E results are reported as *requirement and workflow coverage* instead (section 7). |
-| Mutation testing | Evaluates unit-test strength by mutating code; not an E2E technique. |
+| Line / branch coverage | Measures source-code execution; suits unit tests. E2E results are reported as *requirement coverage* and *page-flow (navigation graph) coverage* instead (section 7). |
 | Property-based testing | Useful for pure functions (e.g. price calculation). Our pricing is verified with boundary/decision-table examples instead. A natural extension at the API layer. |
 | Load / security scanning | Not part of the project brief. Basic security-minded negatives (IDOR, forged token, injection payload) are included. |
 
@@ -33,8 +32,12 @@ Out of scope (and why):
 | R10 | Admin can add/edit/delete products and move orders through legal states only | Add/edit records |
 | R11 | Unauthenticated or unauthorized users cannot reach protected pages or data (UI **and** server) | Unauthorized access |
 | R12 | Invalid input is rejected by the server even if the UI check is bypassed | Form validation |
-| R14 | The server never crashes (HTTP 500) on unexpected data types, and stays consistent when identical requests arrive at the same moment | Robustness |
 | R13 | Network failures and server errors are reported to the user, leave data unchanged, and are recoverable | Network failures |
+| R14 | The server never crashes (HTTP 500) on unexpected data types, and stays consistent when identical requests arrive at the same moment | Robustness |
+| R15 | Every endpoint and page enforces the access rules of each role (guest, customer, owner, admin); clients cannot raise their privileges or see password hashes | Unauthorized access |
+| R16 | A captured session token stops working after logout or a password change; a captured request replayed later does not change data again | Unauthorized access / authentication |
+| R17 | Workflows involving a customer and an admin at the same time keep data consistent (lifecycle, restock, price change, deletion, conflicting actions, session expiry) | Critical workflow |
+| R18 | Every page and every page transition of the UI works the way a user reaches it | Workflow |
 
 ## 4. Test design techniques used
 | Technique | Where applied (examples) |
@@ -50,21 +53,31 @@ Out of scope (and why):
 | **Fault injection** | `page.route().abort()/fulfill(500)/delay`, offline mode (TC-NEG-N01..N10) |
 | **Concurrency / race testing** | Parallel identical requests: registration, checkout, cart, cancel (TC-ROB-01..05) |
 | **Wrong-type input (error guessing)** | Numbers/objects/null where strings are expected (TC-ROB-06..11), bcrypt 72-byte limit (TC-ROB-12) |
+| **Access-control matrix** | Every API endpoint x role (guest, owner, other customer, admin) with the expected status (TC-AC-01..18); page access per role in the UI (TC-AC-19..21); privilege escalation and data exposure (TC-AC-22..24) |
+| **Session replay** | Captured tokens replayed after logout / password change / in another browser (TC-SR-01..03); captured login, checkout, cancel, review and admin requests replayed (TC-SR-04..08) |
+| **Metamorphic testing** | Relations between a source and follow-up inputs instead of fixed outputs: search case and prefix relations, sort reversal, pagination concatenation, category partition, price-range splitting, cart additivity / order independence / scaling / inverse operations, three-way price consistency (TC-MET-01..14) |
+| **Multi-actor workflow testing** | Customer and admin in two independent browser sessions: order lifecycle, restock, price change, product deletion during checkout, conflicting cancel/ship, session expiry mid-checkout (TC-WF-01..06) |
+| **Page-flow coverage** | A page-flow model of the UI (`flow-model.js`, 11 pages, 31 transitions); every navigation in every test is recorded (`fixtures.js`) and `npm run flow` reports page and transition coverage. Gaps found were closed with TC-NAV-01..08 |
+| **Mutation testing** | 35 hand-written mutants of the server and client code (relational / arithmetic / constant / condition replacement, statement and middleware deletion); `npm run mutation` runs the suite against each and reports the mutation score (`MUTATION_RESULTS.md`) |
 | **Cross-browser** | Whole suite on Chromium, Firefox, WebKit |
 
 ## 5. Test data
 Seed products (see `server/src/seed.js`): 12 items. Special ones - *LED Desk Lamp* (stock 0), *Software Testing Basics* (stock 3, low), *Smart Watch* (stock 8, $149), *Wireless Headphones* ($79.99, stock 25). Cards: valid `4242 4242 4242 4242`, always-declined `4000 0000 0000 0002`. Coupons: `SAVE10`, `FLAT50` (min $200). Admin `admin@shopease.com` / `Admin@123`. Users are created fresh per test with unique emails.
 
 ## 6. Environment and how to run
-Prerequisites: Node 18+, MongoDB on `127.0.0.1:27017`, ports 5001 and 5174 free (5174 may already run the client).
+Prerequisites: Node 18+, MongoDB Community Server running on `127.0.0.1:27017` (installation options in the root `README.md`), ports 5001 and 5174 free (5174 may already run the client).
 ```
-cd shopease && npm run install:all
-cd tests && npm install && npx playwright install
+# from the repository root
+npm run install:all                       # app dependencies (root, server, client)
+cd tests && npm install                   # Playwright test runner
+npx playwright install                    # Chromium, Firefox, WebKit browsers
 npx playwright test                    # all 3 browsers
 npx playwright test --project=chromium # one browser
 npx playwright test --headed -g "TC-E2E-01"   # watch a single test
 npx playwright show-report             # HTML report
 npm run cases                          # regenerate TEST_CASES.md from the specs
+npm run flow                           # page-flow coverage of the last run -> PAGE_FLOW_COVERAGE.md
+npm run mutation                       # mutation testing (Chromium) -> MUTATION_RESULTS.md
 ```
 Design notes: tests are independent (each resets data), use `data-testid` selectors (stable against styling changes), prefer API calls for *setup* (fast, deterministic) and the UI for the behaviour being tested, and assert on **database side effects** (stock, orders, cart) through the API, not just on what the screen shows.
 
@@ -86,13 +99,18 @@ Requirement coverage (each R has at least one automated case):
 | R11 | TC-NEG-S01..S14, TC-NEG-B05, B06 |
 | R12 | TC-NEG-B01..B12 |
 | R13 | TC-NEG-N01..N10, TC-E2E-24 |
-| R14 | TC-ROB-01..14 (9 currently fail - see BUG_REPORTS.md) |
+| R14 | TC-ROB-01..14 (open defects BUG-002..005 - see BUG_REPORTS.md) |
+| R15 | TC-AC-01..24 |
+| R16 | TC-SR-01..08 (open defect BUG-007) |
+| R17 | TC-WF-01..06 |
+| R18 | TC-NAV-01..08 + page-flow coverage report (`PAGE_FLOW_COVERAGE.md`) |
+| R4-R6 (relations) | TC-MET-01..14 |
 
-The full generated list is in `TEST_CASES.md`; results per run are in `playwright-report/` and `results/results.json`.
+The full generated list is in `TEST_CASES.md`; the execution summary is in `TEST_RESULTS.md`; raw results per run are in `playwright-report/` and `results/results.json`.
 
 ## 8. Bug reporting template
 `ID | Title | Severity | Steps to reproduce | Expected | Actual | Test case | Evidence (screenshot/trace)`
-See `BUG_REPORTS.md` for the defects found while building this reference suite.
+See `BUG_REPORTS.md` for the defects found by this suite.
 
 ## 9. Entry / exit criteria
 Entry: app starts, DB reachable, seed data present. Exit: all test cases executed on all three browsers; every failure is either fixed and re-run or recorded as a bug report with severity.

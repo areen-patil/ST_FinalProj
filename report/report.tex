@@ -1,0 +1,1163 @@
+% ShopEase - End-to-end testing project report (CSE731)
+% Compile with pdfLaTeX on Overleaf. Upload html-report.png (and optionally
+% html-report-failures.png) next to this file to include the HTML report screenshots.
+\documentclass[11pt,a4paper]{article}
+
+% ---------------- Team details: EDIT THESE ----------------
+\newcommand{\memberA}{Member One Name}
+\newcommand{\rollA}{IMT20XX0XX}
+\newcommand{\memberB}{Member Two Name}
+\newcommand{\rollB}{IMT20XX0XX}
+% ----------------------------------------------------------
+
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage[table]{xcolor}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,backgrounds,shapes.geometric,arrows.meta,calc}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\usepackage{float}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.15}
+
+\definecolor{passgreen}{RGB}{22,128,60}
+\definecolor{failred}{RGB}{190,30,45}
+\definecolor{codebg}{RGB}{246,247,249}
+\definecolor{jwtorange}{RGB}{245,166,35}
+\newcommand{\passtxt}[1]{\textcolor{passgreen}{\textbf{#1}}}
+\newcommand{\failtxt}[1]{\textcolor{failred}{\textbf{#1}}}
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\lstdefinelanguage{JavaScript}{
+  keywords={async,await,const,let,var,function,return,if,else,for,of,new,true,false,null,import,from,export,default},
+  sensitive=true, comment=[l]{//}, morestring=[b]', morestring=[b]", morestring=[b]`}
+\lstset{language=JavaScript, basicstyle=\ttfamily\footnotesize, backgroundcolor=\color{codebg},
+  keywordstyle=\color{blue!60!black}\bfseries, commentstyle=\color{gray}\itshape, stringstyle=\color{green!40!black},
+  frame=single, rulecolor=\color{gray!40}, breaklines=true, columns=fullflexible, showstringspaces=false,
+  xleftmargin=4pt, xrightmargin=4pt, aboveskip=6pt, belowskip=6pt}
+
+\begin{document}
+
+% =====================================================================
+\begin{titlepage}
+\centering
+\vspace*{2cm}
+{\Large CSE731 -- Software Testing\par}
+\vspace{0.6cm}
+{\Huge\bfseries End-to-End Functional Testing of\\[4pt] ShopEase, a MERN E-commerce Application\par}
+\vspace{0.8cm}
+{\large Project report\par}
+\vspace{2cm}
+\begin{tabular}{ll}
+\toprule
+\textbf{Team member} & \textbf{Roll number}\\
+\midrule
+\memberA & \rollA\\
+\memberB & \rollB\\
+\bottomrule
+\end{tabular}
+\vspace{2cm}
+
+\begin{tabular}{rl}
+Application & MongoDB, Express, React (Vite), Node.js\\
+Test tool & Playwright Test (Chromium, Firefox, WebKit)\\
+Repository & \url{https://github.com/areen-patil/ST_FinalProj}\\
+\end{tabular}
+\vfill
+{\large \today\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Introduction}
+This report documents the end-to-end (E2E) functional testing of \textbf{ShopEase}, a full-stack e-commerce web application built with the MERN stack. ShopEase was developed by one of the team members in an earlier course; for this project it is used as the \emph{system under test}. Its features were not changed for testing. The only additions are an opt-in database-reset endpoint for test isolation and fixes for defects found by the suite (Section~\ref{sec:bugs}).
+
+The test suite automates the critical customer and administrator workflows through a real browser with \textbf{Playwright}. It covers user registration and authentication, creating and editing records that update the database, and the full purchase workflow. Negative and edge cases (network failures, unauthorised access and form validation errors) are generated with the \textbf{session-data based} and \textbf{bypass} client-side testing techniques. Beyond the brief, the suite applies an access-control matrix, session-replay tests, metamorphic testing, multi-actor workflow testing and concurrency testing. Its quality is measured with page-flow coverage and mutation testing (Section~\ref{sec:advanced}). The whole suite runs on three browser engines.
+
+\paragraph{Deliverables in the repository.}
+\begin{itemize}
+  \item \code{server/}, \code{client/} -- application source code.
+  \item \code{tests/specs/} -- 12 Playwright spec files, 216 test cases.
+  \item \code{tests/flow-model.js}, \code{tests/scripts/flow-coverage.js} -- page-flow model and coverage measurement.
+  \item \code{tests/mutation/} -- mutation-testing harness and the 35 mutants.
+  \item \code{tests/TEST\_PLAN.md}, \code{TEST\_CASES.md}, \code{BUG\_REPORTS.md}, \code{TEST\_RESULTS.md}, \code{PAGE\_FLOW\_COVERAGE.md}, \code{MUTATION\_RESULTS.md} -- testing artefacts (reproduced in this report).
+  \item \code{README.md} -- installation of the dependencies and how to run the application and the tests.
+\end{itemize}
+
+% =====================================================================
+\section{Application under test}
+\subsection{Functional overview}
+\begin{description}[style=nextline,leftmargin=1.2em]
+  \item[Customer] Registration and login; product catalogue with search, category, price range, in-stock filter, sorting and pagination; product detail with reviews and ratings (only buyers can review, once per product); server-side cart with stock-aware quantity limits (1--10 per product); coupons \code{SAVE10} (10\%) and \code{FLAT50} (\$50 off, minimum subtotal \$200); shipping \$10 below \$100 (free above); 5\% tax; card or cash-on-delivery payment; order history, order detail and cancellation while the order is \code{placed}; profile and password editing.
+  \item[Administrator] Dashboard statistics; product create, edit and delete; order status workflow (\code{placed} $\rightarrow$ \code{shipped} $\rightarrow$ \code{delivered}, or \code{cancelled}); list of users.
+\end{description}
+
+\subsection{Architecture}
+Figure~\ref{fig:arch} shows the components and the points where authentication and authorisation are enforced. The React single-page application runs in the browser and talks to the Express REST API through the Vite development proxy. The API stores data in MongoDB through Mongoose.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\small,
+  box/.style={draw=gray!70, rounded corners=3pt, fill=white, align=center, text width=4.6cm, minimum height=0.95cm, inner sep=4pt},
+  jwt/.style={box, draw=jwtorange!90!black, fill=jwtorange!18, line width=0.9pt},
+  pw/.style={box, draw=violet!60, fill=violet!8, text width=3.9cm},
+  container/.style={draw=#1, rounded corners=6pt, fill=#1!6, inner sep=8pt},
+  lbl/.style={font=\sffamily\bfseries\small, anchor=south west},
+  arr/.style={-{Stealth[length=2.6mm]}, thick, draw=gray!70!black},
+  note/.style={font=\sffamily\scriptsize, fill=white, inner sep=1.5pt, align=center}
+]
+% ---- Browser / React SPA
+\node[box] (pages) at (0,0) {\textbf{React pages}\\ Products, Cart, Checkout,\\ Orders, Profile, Admin};
+\node[jwt] (guard) at (0,-1.75) {\textbf{\textless Protected\textgreater{} route guard}\\ no token $\rightarrow$ /login;\\ role $\neq$ admin $\rightarrow$ 403 page};
+\node[jwt] (apijs) at (0,-3.55) {\textbf{api.js fetch wrapper}\\ adds \texttt{Authorization: Bearer}\\ on 401: clear session $\rightarrow$ /login};
+\node[box] (ls) at (0,-5.25) {\textbf{localStorage}\\ \texttt{token} (JWT), \texttt{user}};
+\begin{scope}[on background layer]
+  \node[container=blue!60, fit=(pages)(guard)(apijs)(ls)] (browser) {};
+\end{scope}
+\node[lbl] at (browser.north west) {Web browser -- React SPA (Vite build)};
+
+% ---- Vite proxy
+\node[box, text width=2.9cm] (vite) at (5.3,-3.55) {\textbf{Vite dev server}\\ :5174\\ proxy \texttt{/api} $\rightarrow$ :5001};
+
+% ---- Express API
+\node[box] (json) at (10.6,0) {\textbf{express.json() + cors}\\ malformed JSON $\rightarrow$ 400};
+\node[jwt] (auth) at (10.6,-1.5) {\textbf{auth middleware}\\ \texttt{jwt.verify()}: signature + 1\,h expiry\\ missing / invalid $\rightarrow$ 401};
+\node[jwt] (admin) at (10.6,-3.0) {\textbf{adminOnly}\\ \texttt{role === 'admin'}, else 403};
+\node[box] (routes) at (10.6,-4.65) {\textbf{Route handlers}\\ input validation $\rightarrow$ 400\\ ownership check $\rightarrow$ 403\\ \texttt{bcrypt} hash / compare,\\ \texttt{jwt.sign()} at login};
+\node[box] (err) at (10.6,-6.35) {\textbf{Error handler}\\ 4xx passthrough, else 500};
+\begin{scope}[on background layer]
+  \node[container=green!50!black, fit=(json)(auth)(admin)(routes)(err)] (express) {};
+\end{scope}
+\node[lbl] at (express.north west) {Node.js -- Express REST API (:5001)};
+
+% ---- MongoDB
+\node[cylinder, shape border rotate=90, aspect=0.22, draw=brown!70!black, fill=brown!10, minimum width=3.4cm, minimum height=3.2cm, align=center, line width=0.8pt] (db) at (16.6,-3.2)
+  {\textbf{MongoDB}\\[2pt] \scriptsize users, products,\\ \scriptsize carts, orders,\\ \scriptsize reviews\\[2pt] \scriptsize db: \texttt{shopease}\\ \scriptsize tests: \texttt{shopease\_test}};
+
+% ---- Flow arrows
+\draw[arr] (pages) -- (guard);
+\draw[arr] (guard) -- (apijs);
+\draw[arr, dashed] (ls.north) -- node[note, right]{read token} (apijs.south);
+\draw[arr] (apijs.east) -- node[note, above, yshift=2pt]{HTTP / JSON}  (vite.west);
+\draw[arr] (vite.north) |- node[note, pos=0.25, left]{/api/*} (json.west);
+\draw[arr] (json) -- (auth);
+\draw[arr] (auth) -- (admin);
+\draw[arr] (admin) -- (routes);
+\draw[arr] (routes) -- (err);
+\draw[arr] (routes.east) -- node[note, above]{Mongoose\\ ODM} (db.west |- routes.east);
+
+% ---- Playwright test runner
+\node[pw] (pwpage) at (0,-9.1) {\textbf{page}\\ UI actions + assertions\\ Chromium / Firefox / WebKit};
+\node[pw] (pwroute) at (5.3,-9.1) {\textbf{page.route() / offline}\\ abort, HTTP 500, delay\\ (network-failure injection)};
+\node[pw] (pwreq) at (10.6,-9.1) {\textbf{request} (API client)\\ direct HTTP calls that\\ skip the UI (bypass)};
+\node[pw] (pwreset) at (16.6,-9.1) {\textbf{POST /api/test/reset}\\ clean state before\\ every test};
+\begin{scope}[on background layer]
+  \node[container=violet, fit=(pwpage)(pwroute)(pwreq)(pwreset)] (pw) {};
+\end{scope}
+\node[lbl, anchor=north west] at (pw.south west) {Playwright Test runner (tests/)};
+\draw[arr, violet] (pwpage.north) -- node[note, right]{drives browser, edits localStorage} (browser.south -| pwpage.north);
+\draw[arr, violet] (pwroute.north) -- node[note, right]{intercepts} (vite.south);
+\draw[arr, violet] (pwreq.north) -- node[note, right]{direct API calls} (express.south -| pwreq.north);
+\draw[arr, violet] (pwreset.north) |- ($(express.south east)+(0,0.35)$);
+
+% ---- Legend
+\node[jwt, text width=3.0cm, minimum height=0.6cm, font=\sffamily\scriptsize] (leg) at (16.6,0.1) {authentication /\\ authorisation check};
+\end{tikzpicture}}
+\caption{ShopEase architecture and test harness. Orange boxes mark where login and roles are checked: in the browser (UX only, can be bypassed) and on the server (enforced).}
+\label{fig:arch}
+\end{figure}
+
+\paragraph{Authentication and authorisation flow.}
+\begin{enumerate}
+  \item On \code{POST /api/auth/login} the server compares the password with its \code{bcrypt} hash and signs a JWT containing the user id and role (\code{jwt.sign}, 1-hour expiry).
+  \item The client stores the token and the user object in \code{localStorage}. The \code{<Protected>} route guard uses them only to decide what to \emph{display}.
+  \item Every request carries \code{Authorization: Bearer <token>}. The \code{auth} middleware verifies the signature and expiry (401 otherwise), \code{adminOnly} checks the role (403), and handlers check ownership, e.g.\ an order must belong to \code{req.user.id} (403).
+  \item When the API answers 401, the client clears the session and redirects to \code{/login?expired=1}.
+\end{enumerate}
+Because the client-side checks can be bypassed, the tests in Section~\ref{sec:clientside} check that the server enforces every rule on its own.
+
+\subsection{REST API}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{Area} & \textbf{Endpoints}\\
+\midrule
+Auth & \code{POST /api/auth/register}, \code{POST /login}, \code{GET /me}, \code{PUT /profile}\\
+Products & \code{GET /api/products} (search, category, minPrice, maxPrice, sort, inStock, page, limit), \code{GET /:id}; admin \code{POST}, \code{PUT /:id}, \code{DELETE /:id}\\
+Reviews & \code{GET}/\code{POST /api/products/:id/reviews}\\
+Cart & \code{GET /api/cart}; \code{POST /items}; \code{PUT /items/:productId}; \code{DELETE /items/:productId}; \code{POST /preview}\\
+Orders & \code{POST /api/orders}; \code{GET /api/orders}; \code{GET /:id}; \code{POST /:id/cancel}\\
+Admin & \code{GET /api/admin/stats}, \code{/orders}, \code{/users}; \code{PUT /api/admin/orders/:id/status}\\
+Test support & \code{POST /api/test/reset} -- only when \code{ENABLE\_TEST\_RESET=true}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =====================================================================
+\section{Testing problems considered}
+\label{sec:problems}
+The project asks for E2E workflow tests involving authentication, database updates and critical workflows, plus negative and edge cases. While designing the suite we had to solve the following problems.
+
+\begin{enumerate}[label=\textbf{P\arabic*.}, leftmargin=2.2em]
+  \item \textbf{Verifying database side effects, not only the screen.} A UI message such as ``Order placed'' does not prove that the order was stored, that stock went down or that the cart was emptied. After each UI action the tests read the state back through the API (orders, stock, cart count) and assert on it.
+  \item \textbf{Test isolation and repeatability.} Tests that share a database depend on each other's leftovers. The suite runs against a separate database (\code{shopease\_test}) and calls an opt-in reset endpoint before every test. Each test registers its own user with a unique email. Tests run with one worker because they share the database.
+  \item \textbf{Client-side checks are not security.} The route guard and form validation run in the browser and can be skipped. We need tests that tamper with the session (session-data technique) and send requests the UI would never send (bypass technique) to show that the server rejects them.
+  \item \textbf{Reproducing network failures.} Real outages cannot be triggered on demand. Playwright's \code{page.route()} aborts requests, returns HTTP 500 or delays responses, and \code{context.setOffline()} simulates losing the connection. We check that the user sees an error, that no data changes, and that a retry works.
+  \item \textbf{Business rules with many combinations.} Pricing depends on coupon, subtotal threshold, shipping and tax, and orders move between several states. We use decision tables, boundary value analysis and state-transition testing to pick a small set of tests that covers these rules.
+  \item \textbf{Stable selectors and flaky timing.} CSS classes change and fixed waits cause flaky tests. Every interactive element has a \code{data-testid}, and the tests rely on Playwright's auto-waiting assertions instead of sleeps.
+  \item \textbf{Robustness under unexpected input and concurrency.} Wrong data types and identical requests sent at the same moment (e.g.\ double checkout) are realistic attacks and user mistakes. A dedicated spec covers them.
+  \item \textbf{Cross-browser behaviour.} Users run different engines, so the same suite runs unchanged on Chromium, Firefox and WebKit (Safari's engine).
+  \item \textbf{Completeness of access control.} Spot checks of a few protected endpoints can miss one that was forgotten. We test every endpoint against every role (guest, owner, other customer, admin) as a matrix.
+  \item \textbf{Stolen or replayed sessions.} A bearer token or a captured request can be replayed by an attacker. We test whether captured tokens stop working after logout or a password change, and whether replayed state-changing requests are refused.
+  \item \textbf{The oracle problem.} For search, filters, sorting and pricing it is hard to state the exact expected output for every input. Metamorphic relations (e.g.\ ``ascending is the reverse of descending'') check outputs against each other instead.
+  \item \textbf{Several users at the same time.} Real workflows interleave a customer and an admin (e.g.\ the admin deletes a product while the customer is at checkout). We drive two independent browser sessions in one test.
+  \item \textbf{How much of the UI do the tests exercise?} Code coverage does not suit black-box E2E tests. We model the UI as a page-flow graph, record every navigation during the run and measure page and transition coverage.
+  \item \textbf{Are the tests good enough to catch bugs?} A passing suite may simply be weak. Mutation testing injects deliberate faults into the application and checks that the suite detects them.
+\end{enumerate}
+
+% =====================================================================
+\section{Choice of tools}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright}p{3.1cm} >{\raggedright}X >{\raggedright}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Criterion} & \textbf{Playwright (chosen)} & \textbf{Selenium WebDriver} & \textbf{Cypress}\\
+\midrule
+Browser engines & Chromium, Firefox, WebKit from one API & All major browsers via drivers; no WebKit on Windows/Linux & Chromium-family, Firefox; WebKit experimental\\
+Network fault injection & Built in: \code{page.route()} abort / fulfil / delay, offline mode & Not built in (needs a proxy or CDP) & \code{cy.intercept()}\\
+Direct API calls (bypass) & Built-in \code{request} fixture shares the test run & Separate HTTP library needed & \code{cy.request()}\\
+Session / storage access & \code{page.evaluate()}, \code{addInitScript()} & \code{executeScript()} & \code{window()} / \code{localStorage}\\
+Waiting & Auto-waiting locators and web-first assertions & Explicit waits written by hand & Automatic retries\\
+Reporting & HTML report with traces and screenshots; JSON & Needs third-party reporters & Dashboard (paid) or plugins\\
+Licence & Apache-2.0, free & Apache-2.0, free & MIT runner; cloud paid\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Playwright was chosen because it covers every requirement with one free, open-source tool: three browser engines, network interception for failure testing, an API client for the bypass technique and direct \code{localStorage} access for the session-data technique. Postman was not needed, because Playwright's \code{request} fixture makes the same API calls and keeps them in the automated suite. No AI agents or agentic frameworks were used. All tests are plain Playwright scripts with fixed assertions.
+
+\paragraph{Software used (all free).}
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Software} & \textbf{Purpose} & \textbf{Licence}\\
+\midrule
+Node.js, npm & runtime & MIT / Artistic-2.0\\
+Express, Mongoose, jsonwebtoken, bcryptjs, cors & API server & MIT\\
+React, React Router, Vite & web client & MIT\\
+MongoDB Community Server 7.0 & database & SSPL (free, source-available)\\
+@playwright/test & test automation & Apache-2.0\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% =====================================================================
+\section{Test design}
+\subsection{Test requirements and traceability}
+\begingroup\small
+\begin{longtable}{@{}l p{8.7cm} p{4.6cm}@{}}
+\toprule
+\textbf{Req} & \textbf{Statement} & \textbf{Test cases}\\
+\midrule
+\endhead
+R1 & A visitor can register; invalid or duplicate data is rejected & TC-AUTH-01..13, TC-NEG-B01\\
+R2 & A registered user can log in and out; wrong credentials are rejected; the session survives a reload & TC-AUTH-14..23\\
+R3 & A user can edit their profile and password; changes persist & TC-PROF-01..06\\
+R4 & Customers can search, filter, sort and page through products; stock is shown & TC-PROD-01..14\\
+R5 & Logged-in customers can add, change and remove cart items within stock and quantity limits (1--10) & TC-CART-01..13, TC-NEG-B03\\
+R6 & Checkout validates address and payment, applies coupons, shipping and tax, creates an order, decrements stock and empties the cart & TC-E2E-01..15, 19, 20, 24..26\\
+R7 & A failed payment or insufficient stock never creates an order or changes stock & TC-E2E-16, 18, 27\\
+R8 & A customer can cancel only a \code{placed} order; stock is restored & TC-E2E-21..23\\
+R9 & Only buyers can review a product, once each; the rating average updates & TC-REV-01..04, TC-NEG-B10\\
+R10 & Admin can add, edit and delete products and move orders through legal states only & TC-ADM-01..18\\
+R11 & Unauthenticated or unauthorised users cannot reach protected pages or data (UI and server) & TC-NEG-S01..S14, TC-NEG-B05, B06\\
+R12 & Invalid input is rejected by the server even if the UI check is bypassed & TC-NEG-B01..B13\\
+R13 & Network failures and server errors are reported to the user, leave data unchanged and are recoverable & TC-NEG-N01..N10, TC-E2E-24\\
+R14 & The server never answers HTTP 500 to unexpected data types and stays consistent under simultaneous identical requests & TC-ROB-01..14\\
+R15 & Every endpoint and page enforces the access rules of each role; clients cannot raise their privileges or see password hashes & TC-AC-01..24\\
+R16 & A captured session token stops working after logout or a password change; a replayed request does not change data again & TC-SR-01..08\\
+R17 & Workflows with a customer and an admin acting at the same time keep data consistent & TC-WF-01..06\\
+R18 & Every page and every page transition of the UI works the way a user reaches it & TC-NAV-01..08, page-flow coverage\\
+R4--R6 & Catalogue and pricing obey metamorphic relations (consistency between related inputs) & TC-MET-01..14\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{Test design techniques}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright}p{4.0cm} X@{}}
+\toprule
+\textbf{Technique} & \textbf{Where applied}\\
+\midrule
+Equivalence partitioning & Registration fields (valid / empty / malformed email / weak password), card number classes\\
+Boundary value analysis & Password 7/8 chars, name 1/2, quantity 0/1/10/11, stock 3 vs 4, ZIP 4/5 digits, price 0/0.01, free-shipping threshold, FLAT50 \$200 minimum\\
+Decision table & Pricing: coupon $\times$ subtotal $\times$ shipping $\times$ tax (TC-E2E-03..07)\\
+State-transition testing & Order: placed $\rightarrow$ shipped $\rightarrow$ delivered, placed $\rightarrow$ cancelled, illegal transitions (TC-ADM-11..15, TC-E2E-21..23)\\
+Use-case / scenario testing & TC-E2E-01 full purchase journey\\
+Error guessing & Double click on \emph{Place order}, regex characters in search, NoSQL-injection payload, malformed JSON, a deleted user's token\\
+\textbf{Client-side: session-data based} & Missing, corrupt, expired and forged tokens; role tampering in \code{localStorage} (TC-NEG-S01..S14)\\
+\textbf{Client-side: bypass} & Direct API calls that skip UI validation (TC-NEG-B01..B13)\\
+Fault injection & \code{page.route()} abort / 500 / delay, offline mode (TC-NEG-N01..N10)\\
+Concurrency / race testing & Identical requests in parallel: registration, checkout, cart, cancel (TC-ROB-01..05)\\
+Access-control matrix & Every endpoint $\times$ every role; page access per role; privilege escalation; data exposure (TC-AC-01..24)\\
+Session replay & Captured tokens and requests replayed (TC-SR-01..08)\\
+Metamorphic testing & Relations between source and follow-up inputs for search, filters, sorting, pagination and pricing (TC-MET-01..14)\\
+Multi-actor workflow testing & Customer and admin in two browser sessions (TC-WF-01..06)\\
+Page-flow coverage & UI navigation graph: 11 pages, 31 transitions; gaps closed with TC-NAV-01..08\\
+Mutation testing & 35 injected faults; survivors analysed and killed with new tests (TC-E2E-25..27, TC-CART-13, TC-ADM-18, TC-NEG-B13)\\
+Cross-browser & Whole suite on Chromium, Firefox, WebKit\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Client-side testing techniques for negative and edge cases}
+\label{sec:clientside}
+\paragraph{Session-data based technique.} The application keeps its session in \code{localStorage}. The tests change this data directly to create states a normal user cannot reach: no token (guest), a corrupt token, an expired but correctly signed token, a token signed with the wrong secret that claims \code{role=admin}, a role changed to \code{admin} in the stored user object, a token removed mid-session, and the token of a deleted user. For each one the tests check what the UI shows \emph{and} that the server refuses the request (401/403). Example -- the client-side admin check is fooled, but the server is not:
+\begin{lstlisting}
+test('TC-NEG-S07: tampering localStorage role to "admin" ...', async ({ page, request }) => {
+  const u = await apiRegister(request);
+  await setSession(page, u);
+  await page.evaluate(() => {
+    const user = JSON.parse(localStorage.getItem('user'));
+    localStorage.setItem('user', JSON.stringify({ ...user, role: 'admin' }));
+  });
+  await page.goto('/admin');
+  await expect(page.getByTestId('tab-orders')).toBeVisible();   // client guard bypassed...
+  await page.getByTestId('tab-orders').click();
+  await expect(page.getByTestId('admin-error')).toHaveText('Admin access required'); // ...server says 403
+});
+\end{lstlisting}
+
+\paragraph{Bypass technique.} The browser form checks can be skipped by calling the API directly. Using Playwright's \code{request} fixture, the tests send weak passwords, invalid emails, quantities of 0, 11, 1.5, \code{"2"} and $-1$, NoSQL-injection objects, malformed JSON, invalid ids, admin operations with a customer token and client-chosen prices. Example -- the server must price the order from the database and ignore the price sent by the client:
+\begin{lstlisting}
+const r = await request.post(`${API}/orders`, {
+  headers: auth(u),
+  data: { shippingAddress: ADDRESS, paymentMethod: 'card', card: VALID_CARD,
+          items: [{ product: p._id, price: 0.01, qty: 1 }], total: 0.01, subtotal: 0.01 },
+});
+expect(r.status()).toBe(201);
+expect((await r.json()).order.subtotal).toBe(34.99);   // real price, not 0.01
+\end{lstlisting}
+
+\paragraph{Network failures.} The tests use \code{page.route()} to abort or fail requests at the moment that matters, then check the error message, that no data changed, and that the user can recover:
+\begin{lstlisting}
+await page.route('**/api/orders', (r) => (r.request().method() === 'POST' ? r.abort() : r.continue()));
+await page.getByTestId('place-order').click();
+await expect(page.getByTestId('checkout-error')).toContainText('Network error');
+expect((await (await request.get(`${API}/orders`, { headers: auth(u) })).json()).orders).toHaveLength(0);
+expect((await (await request.get(`${API}/cart`,   { headers: auth(u) })).json()).count).toBe(1);
+await page.unroute('**/api/orders');
+await page.getByTestId('place-order').click();          // retry succeeds
+await expect(page.getByTestId('order-success')).toBeVisible();
+\end{lstlisting}
+
+\subsection{Test environment and isolation}
+The Playwright configuration starts its own API process with \code{MONGO\_URI=.../shopease\_test}, \code{JWT\_SECRET=test-secret} and \code{ENABLE\_TEST\_RESET=true}, and starts the Vite client if it is not already running. Before each test, \code{POST /api/test/reset} removes carts, orders, reviews and non-admin users and re-seeds the 12 products. Setup steps (registering a user, filling a cart) use fast API calls. The behaviour under test is driven through the UI. Failed tests keep a screenshot and a Playwright trace.
+
+% =====================================================================
+\section{Additional testing techniques and test-suite quality}
+\label{sec:advanced}
+This section describes the techniques added on top of the required E2E workflows (spec files 09--12) and the two measurements of the suite's own quality: page-flow coverage and mutation testing.
+
+\subsection{Access-control matrix (TC-AC-01..24)}
+Access rules were tested systematically instead of with spot checks. Every API endpoint is called by every role, and the expected status comes from the requirements: \emph{guest} (no token), \emph{owner} (the customer who owns the order and bought the product), \emph{other} (a different customer) and \emph{admin}. Roles run in the order guest, other, admin, owner, so a legitimate state change happens last.
+
+\begingroup\small
+\begin{longtable}{@{}l l c c c c@{}}
+\toprule
+\textbf{Test} & \textbf{Endpoint} & \textbf{Guest} & \textbf{Other} & \textbf{Admin} & \textbf{Owner}\\
+\midrule
+\endhead
+AC-01 & \code{GET /products} & 200 & 200 & 200 & 200\\
+AC-02 & \code{GET /products/:id} & 200 & 200 & 200 & 200\\
+AC-03 & \code{GET /products/:id/reviews} & 200 & 200 & 200 & 200\\
+AC-04 & \code{POST /products} & 401 & 403 & 201 & 403\\
+AC-05 & \code{PUT /products/:id} & 401 & 403 & 200 & 403\\
+AC-06 & \code{DELETE /products/:id} & 401 & 403 & 200 & 403\\
+AC-07 & \code{GET /auth/me} & 401 & 200 & 200 & 200\\
+AC-08 & \code{PUT /auth/profile} & 401 & 200 & 200 & 200\\
+AC-09 & \code{GET /cart} & 401 & 200 & 200 & 200\\
+AC-10 & \code{POST /cart/items} & 401 & 201 & 201 & 201\\
+AC-11 & \code{GET /orders} (own orders) & 401 & 200 & 200 & 200\\
+AC-12 & \code{GET /orders/:id} & 401 & 403 & 200 & 200\\
+AC-13 & \code{POST /orders/:id/cancel} & 401 & 403 & 403 & 200\\
+AC-14 & \code{POST /products/:id/reviews} & 401 & 403 & 403 & 201\\
+AC-15 & \code{GET /admin/stats} & 401 & 403 & 200 & 403\\
+AC-16 & \code{GET /admin/orders} & 401 & 403 & 200 & 403\\
+AC-17 & \code{GET /admin/users} & 401 & 403 & 200 & 403\\
+AC-18 & \code{PUT /admin/orders/:id/status} & 401 & 403 & 200 & 403\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+TC-AC-19..21 repeat the check in the UI: every protected page for a guest (redirect to login), a customer (pages open, \code{/admin} shows 403, no Admin link) and the admin (all pages open). TC-AC-22..24 test privilege escalation and data exposure:
+\begin{itemize}
+  \item a \code{role: "admin"} field sent at registration or in a profile update is ignored;
+  \item client-sent \code{status}, \code{total}, \code{discount}, \code{user}, \code{rating} and \code{reviewCount} fields are ignored;
+  \item no API response contains a \code{password} field or a bcrypt hash.
+\end{itemize}
+\textbf{Result:} all 24 access-control tests pass on all three browsers. No access-control defect was found.
+
+\subsection{Session replay (TC-SR-01..08)}
+Session replay re-uses something an attacker could capture: the session token in \code{localStorage}, or a complete HTTP request recorded with \code{page.waitForRequest()} and sent again with Playwright's \code{request} client.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l X l@{}}
+\toprule
+\textbf{Test} & \textbf{What is replayed} & \textbf{Result}\\
+\midrule
+SR-01 & Token copied before logout, used after logout & \failtxt{Fail} (200, expected 401)\\
+SR-02 & Whole browser storage copied to a second browser; victim logs out & \failtxt{Fail} (attacker still sees orders)\\
+SR-03 & Token issued before a password change, used after it & \failtxt{Fail} (200, expected 401)\\
+SR-04 & Captured login request after the password was changed & \passtxt{Pass} (401)\\
+SR-05 & Captured checkout request & \passtxt{Pass} (no second order, stock decremented once)\\
+SR-06 & Captured cancel request & \passtxt{Pass} (409, stock restored once)\\
+SR-07 & Captured review submission & \passtxt{Pass} (409, one review)\\
+SR-08 & Captured admin status change & \passtxt{Pass} (409, applied once)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+Replayed \emph{requests} are handled correctly, but replayed \emph{tokens} are not. Logout only deletes the token in the browser, and the server cannot revoke a JWT before it expires. This is reported as BUG-007 (High). Listing~\ref{lst:sr02} shows the session-hijack test.
+
+\begin{lstlisting}[caption={TC-SR-02: a copied session must stop working when the victim logs out}, label={lst:sr02}]
+await loginViaUI(page, u);
+const stolen = await page.context().storageState();          // what an attacker copies
+const attacker = await browser.newContext({ storageState: stolen });
+const ap = await attacker.newPage();
+await ap.goto('/orders');
+await expect(ap.getByTestId('order-row')).toHaveCount(1);    // works while victim is logged in
+await page.getByTestId('logout-btn').click();                // victim logs out
+await ap.reload();
+await expect(ap).toHaveURL(/\/login/);                       // FAILS: attacker still in
+\end{lstlisting}
+
+\subsection{Metamorphic testing (TC-MET-01..14)}
+Metamorphic testing addresses the oracle problem. Instead of hard-coding the expected output for one input, a test runs a \emph{source} input and one or more \emph{follow-up} inputs derived from it, and checks a relation between the outputs. The relations below are derived from the requirements and hold for any catalogue content, so the tests keep working if the seed data changes.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{Test} & \textbf{Metamorphic relation}\\
+\midrule
+MET-01 & $\mathit{search}(q) = \mathit{search}(\mathrm{upper}(q)) = \mathit{search}(\mathrm{capitalise}(q))$\\
+MET-02 & $q_1$ is a prefix of $q_2 \Rightarrow \mathit{search}(q_2) \subseteq \mathit{search}(q_1)$\\
+MET-03 & $\mathit{sort}_{\uparrow}(F) = \mathrm{reverse}(\mathit{sort}_{\downarrow}(F))$ for several filters $F$\\
+MET-04 & $\mathrm{page}_1 \Vert \dots \Vert \mathrm{page}_n = \mathit{list}$ for page sizes 1, 3, 5, 7, 8, 12\\
+MET-05 & categories are pairwise disjoint and their union is the whole catalogue\\
+MET-06 & $\mathit{range}[a,b] = \mathit{range}[a,m] \cup \mathit{range}[m+0.01,b]$; widening a range never removes a product\\
+MET-07 & $\mathit{inStock}(F) = F \setminus \{p : \mathit{stock}(p)=0\}$ for every category\\
+MET-08 & the UI shows the same products as the API for the same query; the sort and case relations also hold in the UI\\
+MET-09 & adding 2 units at once $\equiv$ adding 1 unit twice (all totals, with and without coupon)\\
+MET-10 & the order in which items are added does not change any total (no coupon, SAVE10, FLAT50)\\
+MET-11 & doubling every quantity doubles the subtotal and the percentage discount; tax stays proportional\\
+MET-12 & add item then remove it $\Rightarrow$ cart and prices identical to before (inverse operations)\\
+MET-13 & place order then cancel it $\Rightarrow$ stock and revenue identical to before (inverse operations)\\
+MET-14 & checkout page total $=$ preview API total $=$ stored order total (three ways to price one cart)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Result:} all 14 relations hold on all three browsers.
+
+\subsection{Multi-actor workflow testing (TC-WF-01..06)}
+These tests open two independent browser contexts in one test, one for the customer and one for the admin, and interleave their actions through the UI. Every step is checked on screen and in the database.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{Test} & \textbf{Workflow}\\
+\midrule
+WF-01 & Customer orders $\rightarrow$ admin ships (customer can no longer cancel) $\rightarrow$ admin delivers $\rightarrow$ customer reviews; rating and stock updated\\
+WF-02 & Product out of stock $\rightarrow$ admin restocks in the admin UI $\rightarrow$ customer buys; both screens show the new stock\\
+WF-03 & Admin changes the price while the item is in the customer's cart $\rightarrow$ cart and order use the current price\\
+WF-04 & Admin deletes the product while the customer is on the checkout page $\rightarrow$ ``cart is empty'', no order created\\
+WF-05 & Customer cancels while the admin has the order open $\rightarrow$ the admin's ``Mark shipped'' is refused; stock restored once\\
+WF-06 & Session token expires in the middle of checkout $\rightarrow$ redirect to login $\rightarrow$ cart intact $\rightarrow$ order completed\\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Result:} all six workflows pass on all three browsers.
+
+\subsection{Page-flow coverage}
+Code coverage measures which source lines run, which does not fit black-box E2E testing. Instead we measured how much of the \emph{user interface} the tests exercise:
+\begin{enumerate}
+  \item \textbf{Model.} \code{tests/flow-model.js} describes the UI as a directed graph: 11 pages (nodes) and 31 transitions (edges) a user can trigger. The transitions are links, buttons, redirects after login, route-guard redirects and navigation-bar links. They were taken from \code{App.jsx} and the page components.
+  \item \textbf{Recording.} A shared Playwright fixture (\code{tests/fixtures.js}) listens to every main-frame navigation of every test. It records each step as \emph{direct} (caused by \code{page.goto} in the test) or \emph{ui} (caused by the application itself: a click, a redirect, a guard).
+  \item \textbf{Measurement.} \code{npm run flow} compares the recorded \emph{ui} transitions with the model and writes \code{PAGE\_FLOW\_COVERAGE.md}.
+\end{enumerate}
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Measurement} & \textbf{Pages} & \textbf{Transitions} & \textbf{Transition coverage}\\
+\midrule
+Specs 01--08 (before) & 11/11 & 18/31 & 58.1\%\\
+Specs 01--12 (after adding TC-NAV-01..08) & 11/11 & 31/31 & \textbf{100\%}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The first measurement showed that every page was visited, but 13 transitions were never performed by the application. The tests had jumped to those pages with \code{page.goto}. The uncovered transitions were: the login~$\leftrightarrow$~register links; the cart's product link and ``Continue shopping''; checkout's ``Shop now''; the guard on \code{/orders/:id}; return-after-login to \code{/cart}, \code{/checkout}, \code{/profile} and \code{/admin}; and the navbar's Profile, Admin and Register links. TC-NAV-01..08 drive exactly these transitions by clicking, which brought transition coverage to 100\%.
+
+\subsection{Mutation testing}
+Mutation testing measures whether the suite would \emph{detect} bugs, not just whether it passes. A \emph{mutant} is a copy of the application with one small deliberate fault. If at least one test fails, the mutant is \emph{killed}; if all tests pass, it \emph{survived} and reveals a gap in the tests.
+
+\paragraph{Method.} Mutation tools for unit tests (e.g.\ Stryker) generate hundreds of mutants, each needing a full suite run; that is impractical for a browser suite of several minutes. We therefore wrote 35 targeted mutants (\code{tests/mutation/mutants.js}) with the standard operators: relational (ROR), arithmetic (AOR) and constant (CRP) replacement, condition replacement (COR), statement deletion (SDL) and middleware deletion (MWD). They cover pricing, access control, cart and stock, the order state machine, registration, the catalogue and the React client. The harness (\code{npm run mutation}):
+\begin{itemize}
+  \item checks that the unmutated application passes the suite (the \emph{baseline});
+  \item applies one mutant at a time, runs the whole suite on Chromium and stops at the first failure;
+  \item restores the file and records the result.
+\end{itemize}
+Tests that already fail because of open defects are excluded, so they cannot ``kill'' every mutant. The original file is saved to disk before each mutation, so an interrupted run is repaired automatically on the next start.
+
+\begin{lstlisting}[caption={Two mutant definitions: [id, file, original code, mutated code, operator, description]}]
+['M01', 'server/src/app.js', 'after >= FREE_SHIPPING_AT || after === 0',
+        'after > FREE_SHIPPING_AT || after === 0', 'ROR', 'free shipping starts above $100 instead of at $100'],
+['M06', 'server/src/app.js', "if (String(order.user) !== req.user.id && req.user.role !== 'admin') return bad(res, 'Forbidden', 403);",
+        '', 'SDL', 'ownership check removed from order detail'],
+\end{lstlisting}
+
+\paragraph{Round 1.} 28 of 35 mutants were killed (\textbf{80.0\%}). Analysing the 7 survivors showed six real gaps in the suite and one equivalent mutant:
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l X X l@{}}
+\toprule
+\textbf{Mutant} & \textbf{Why it survived} & \textbf{Test added} & \textbf{Round 2}\\
+\midrule
+M01 & Shipping tests used \$99.90 and \$114.89, never exactly \$100.00 & TC-E2E-25: cart of exactly \$100.00 ships free & Killed\\
+M02 & FLAT50 tested below and well above \$200, never at \$200.00 & TC-E2E-26: FLAT50 at exactly \$200.00 & Killed\\
+M13 & The product page blocks an 11th unit in the browser, so the server limit was never reached & TC-CART-13: 6 + 5 units via the API & Killed\\
+M17 & The atomic stock reservation still refused the order; only the message lost ``(only $n$ left)'' & TC-E2E-27: message states the remaining units & Killed\\
+M21 & No test tried to cancel a \emph{shipped} order as admin & TC-ADM-18 & Killed\\
+M25 & The server password test also violated the length rule, hiding the missing digit rule & TC-NEG-B13: each rule tested on its own & Killed\\
+M18 & \emph{Equivalent mutant}: \code{loadCart()} already ignores cart lines of deleted products, so behaviour is identical & -- (cannot be killed) & Equivalent\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Round 2.} With the six new tests, all 34 non-equivalent mutants are killed: mutation score \textbf{100\%} (34/34; 34/35 = 97.1\% if the equivalent mutant is counted). Two findings stand out. M13 and M25 show the value of the \emph{bypass} technique: client-side validation had hidden untested server rules. Mutation analysis also improved boundary-value testing for both pricing thresholds. The score is relative to this hand-written set of 35 mutants; it does not mean the suite would detect every possible fault. The table below lists all mutants.
+
+\vspace{4pt}
+\noindent\textbf{All mutants} (\emph{Killed by} = first failing test in the final round):
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}l l l p{5.6cm} l l l@{}}
+\toprule
+\textbf{ID} & \textbf{File} & \textbf{Op.} & \textbf{Injected fault} & \textbf{Round 1} & \textbf{Final} & \textbf{Killed by}\\
+\midrule
+\endhead
+M01 & app.js & ROR & free shipping starts above \$100 instead of at \$100 & \failtxt{Survived} & Killed & TC-E2E-25\\
+M02 & app.js & ROR & FLAT50 refused at exactly the \$200 minimum & \failtxt{Survived} & Killed & TC-E2E-26\\
+M03 & app.js & CRP & tax rate 6\% instead of 5\% & Killed & Killed & TC-E2E-01\\
+M04 & app.js & AOR & percentage coupon 10x too large & Killed & Killed & TC-E2E-03\\
+M05 & app.js & COR & flat coupon cap uses max instead of min & Killed & Killed & TC-E2E-05\\
+M06 & app.js & SDL & ownership check removed from order detail & Killed & Killed & TC-NEG-S12\\
+M07 & app.js & SDL & ownership check removed from order cancel & Killed & Killed & TC-NEG-S13\\
+M08 & app.js & MWD & admin check removed from product creation & Killed & Killed & TC-NEG-B05\\
+M09 & app.js & COR & every logged-in user passes the admin check & Killed & Killed & TC-NEG-S07\\
+M10 & app.js & COR & expired tokens accepted & Killed & Killed & TC-NEG-S09\\
+M11 & app.js & SDL & login does not check the password & Killed & Killed & TC-AUTH-15\\
+M12 & app.js & COR & anyone can review without buying & Killed & Killed & TC-REV-02\\
+M13 & app.js & ROR & cart allows 11 units of a product & \failtxt{Survived} & Killed & TC-CART-13\\
+M14 & app.js & AOR & cart allows one unit more than the stock & Killed & Killed & TC-CART-06\\
+M15 & app.js & CRP & checkout decrements stock by 1 regardless of quantity & Killed & Killed & TC-E2E-01\\
+M16 & app.js & SDL & customer cancel does not restore stock & Killed & Killed & TC-E2E-21\\
+M17 & app.js & AOR & pre-payment stock check off by one & \failtxt{Survived} & Killed & TC-E2E-27\\
+M18 & app.js & SDL & deleted product is not removed from carts & Equivalent & Equivalent & --\\
+M19 & app.js & CRP & declined card is accepted & Killed & Killed & TC-E2E-16\\
+M20 & app.js & COR & customer can cancel a shipped order & Killed & Killed & TC-E2E-23\\
+M21 & app.js & CRP & admin can cancel a shipped order & \failtxt{Survived} & Killed & TC-ADM-18\\
+M22 & app.js & CRP & admin can skip shipping (placed $\rightarrow$ delivered) & Killed & Killed & TC-ADM-13\\
+M23 & app.js & COR & revenue includes cancelled orders & Killed & Killed & TC-ADM-16\\
+M24 & app.js & SDL & duplicate-email check removed & Killed & Killed & TC-AUTH-02\\
+M25 & app.js & COR & server accepts passwords without a digit & \failtxt{Survived} & Killed & TC-NEG-B13\\
+M26 & app.js & CRP & search becomes case-sensitive & Killed & Killed & TC-PROD-03\\
+M27 & app.js & SDL & regex characters in search are not escaped & Killed & Killed & TC-PROD-05\\
+M28 & app.js & ROR & in-stock filter includes out-of-stock products & Killed & Killed & TC-PROD-09\\
+M29 & app.js & ROR & minimum price bound becomes exclusive & Killed & Killed & TC-PROD-07\\
+M30 & app.js & CRP & price high-low sorts low-high & Killed & Killed & TC-PROD-08\\
+M31 & app.js & AOR & pages overlap by one product & Killed & Killed & TC-PROD-02\\
+M32 & App.jsx & COR & route guard does not redirect guests & Killed & Killed & TC-AUTH-19\\
+M33 & api.js & CRP & client ignores 401 (session not cleared) & Killed & Killed & TC-NEG-S08\\
+M34 & Auth.jsx & COR & register form accepts passwords without a letter/digit & Killed & Killed & TC-AUTH-07\\
+M35 & Checkout.jsx & CRP & Place-order button is not disabled while submitting & Killed & Killed & TC-E2E-24\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+% =====================================================================
+\section{Browser compatibility}
+\label{sec:browsers}
+Playwright drives three browser engines through one API, so the complete suite runs unchanged on each of them. Each engine is a separate \emph{project} in \code{playwright.config.js} using Playwright's standard desktop device profiles.
+
+\begin{center}
+\small
+\begin{tabular}{@{}llllrrr@{}}
+\toprule
+\textbf{Project} & \textbf{Engine} & \textbf{Version} & \textbf{Device profile} & \textbf{Passed} & \textbf{Failed} & \textbf{Pass rate}\\
+\midrule
+chromium & Chromium (Chrome, Edge) & 159.0.8154.6 & Desktop Chrome, 1280$\times$720 & 204 & 12 & 94.4\%\\
+firefox & Gecko (Firefox) & 159.0 & Desktop Firefox, 1280$\times$720 & 203 & 13 & 94.0\%\\
+webkit & WebKit (Safari) & 27.2 & Desktop Safari, 1280$\times$720 & 204 & 12 & 94.4\%\\
+\bottomrule
+\end{tabular}
+\end{center}
+Playwright 1.65.1 on Windows 11, Node.js 24.16, MongoDB 7.0.14. Each browser ran all 216 test cases.
+
+\paragraph{Findings.}
+\begin{itemize}
+  \item All customer and admin workflows, form validation, network-failure handling, the access-control matrix, the metamorphic relations, the multi-actor workflows and all page transitions behave the same on all three engines. Page-flow coverage is 31/31 transitions on every engine.
+  \item The robustness failures (BUG-003, BUG-004, BUG-005) and the token-replay failures (BUG-007) appear on every engine because they are server defects.
+  \item WebKit showed one engine-specific defect. The ``session expired'' redirect after a 401 can be overridden by a client-side navigation (BUG-006). Repeating each test 20 times: TC-NEG-S08 passed 19/20 and TC-NEG-S09 18/20 on WebKit, and 20/20 on Chromium and Firefox. Only cross-browser testing could find it.
+  \item TC-ROB-02 (BUG-002) is a server race whose outcome depends on timing, not on the browser. In the final run it failed on Chromium and Firefox.
+  \item TC-E2E-02 failed once on Firefox because the browser could not connect to the development server (\code{NS\_ERROR\_CONNECTION\_REFUSED}) during its first page load. It passed 20/20 when repeated, so it is an environment glitch, not a browser incompatibility.
+\end{itemize}
+
+% =====================================================================
+\section{List of test cases}
+\label{sec:cases}
+The table is generated from the spec files (\code{npm run cases}), so it always matches the automated tests. Every case runs on all three browsers.
+\begingroup\small
+\begin{longtable}{@{}l l p{8.6cm} c@{}}
+\toprule
+\textbf{ID} & \textbf{Area} & \textbf{Test case} & \textbf{Spec}\\
+\midrule
+\endhead
+TC-AC-01 & Access control & GET /products - catalogue is public & 09\\
+TC-AC-02 & Access control & GET /products/:id - product detail is public & 09\\
+TC-AC-03 & Access control & GET /products/:id/reviews - reviews are public & 09\\
+TC-AC-04 & Access control & POST /products - only admin can create products & 09\\
+TC-AC-05 & Access control & PUT /products/:id - only admin can edit products & 09\\
+TC-AC-06 & Access control & DELETE /products/:id - only admin can delete products & 09\\
+TC-AC-07 & Access control & GET /auth/me - any logged-in user, not guests & 09\\
+TC-AC-08 & Access control & PUT /auth/profile - any logged-in user, not guests & 09\\
+TC-AC-09 & Access control & GET /cart - any logged-in user, not guests & 09\\
+TC-AC-10 & Access control & POST /cart/items - any logged-in user, not guests & 09\\
+TC-AC-11 & Access control & GET /orders - any logged-in user (own orders only) & 09\\
+TC-AC-12 & Access control & GET /orders/:id - owner and admin only & 09\\
+TC-AC-13 & Access control & POST /orders/:id/cancel - owner only & 09\\
+TC-AC-14 & Access control & POST /products/:id/reviews - only a customer who bought it & 09\\
+TC-AC-15 & Access control & GET /admin/stats - admin only & 09\\
+TC-AC-16 & Access control & GET /admin/orders - admin only & 09\\
+TC-AC-17 & Access control & GET /admin/users - admin only & 09\\
+TC-AC-18 & Access control & PUT /admin/orders/:id/status - admin only & 09\\
+TC-AC-19 & Access control & guest is sent to login from every protected page & 09\\
+TC-AC-20 & Access control & customer can open customer pages but gets 403 on /admin & 09\\
+TC-AC-21 & Access control & admin can open every page, including /admin & 09\\
+TC-AC-22 & Access control & role cannot be set by the client at registration or in the profile & 09\\
+TC-AC-23 & Access control & server-controlled fields (order status, totals, rating) cannot be set by the client & 09\\
+TC-AC-24 & Access control & password hashes never appear in any API response & 09\\
+\midrule
+TC-ADM-01 & Admin & dashboard shows platform statistics & 06\\
+TC-ADM-02 & Admin & admin can add a product, and it appears in the shop & 06\\
+TC-ADM-03 & Admin & admin can edit price and stock; the database is updated & 06\\
+TC-ADM-04 & Admin & admin can delete a product after confirming & 06\\
+TC-ADM-05 & Admin & dismissing the delete confirmation keeps the product & 06\\
+TC-ADM-06 & Admin & name shorter than 3 chars & 06\\
+TC-ADM-07 & Admin & price of 0 (boundary) & 06\\
+TC-ADM-08 & Admin & negative stock & 06\\
+TC-ADM-09 & Admin & fractional stock & 06\\
+TC-ADM-10 & Admin & boundary - stock of 0 and the smallest price 0.01 are accepted & 06\\
+TC-ADM-11 & Admin & admin moves an order placed $\rightarrow$ shipped $\rightarrow$ delivered & 06\\
+TC-ADM-12 & Admin & admin cancelling a placed order restores stock & 06\\
+TC-ADM-13 & Admin & illegal transition placed $\rightarrow$ delivered is rejected by the API & 06\\
+TC-ADM-14 & Admin & unknown status value is rejected & 06\\
+TC-ADM-15 & Admin & customer can no longer cancel once the order is shipped & 06\\
+TC-ADM-16 & Admin & revenue on the dashboard counts the order; cancelled orders are excluded & 06\\
+TC-ADM-17 & Admin & user list shows registered customers & 06\\
+TC-ADM-18 & Admin & a shipped order cannot be cancelled by the admin (UI offers only ``Mark delivered'', API refuses) & 06\\
+\midrule
+TC-AUTH-01 & Authentication & new user can register and is logged in & 01\\
+TC-AUTH-02 & Authentication & registering an existing email shows an error & 01\\
+TC-AUTH-03 & Authentication & email is case-insensitive for duplicates and login & 01\\
+TC-AUTH-04 & Authentication & name too short (1 char) & 01\\
+TC-AUTH-05 & Authentication & email without @ & 01\\
+TC-AUTH-06 & Authentication & email without domain dot & 01\\
+TC-AUTH-07 & Authentication & password without a digit & 01\\
+TC-AUTH-08 & Authentication & password without a letter & 01\\
+TC-AUTH-09 & Authentication & password boundary: 7 chars (invalid) & 01\\
+TC-AUTH-10 & Authentication & confirm password mismatch & 01\\
+TC-AUTH-11 & Authentication & validation - all fields empty shows every error & 01\\
+TC-AUTH-12 & Authentication & boundary - password of exactly 8 chars is accepted & 01\\
+TC-AUTH-13 & Authentication & boundary - name of exactly 2 chars is accepted & 01\\
+TC-AUTH-14 & Authentication & registered user can log in & 01\\
+TC-AUTH-15 & Authentication & wrong password is rejected with a generic message & 01\\
+TC-AUTH-16 & Authentication & unknown email gives the same generic message (no user enumeration) & 01\\
+TC-AUTH-17 & Authentication & empty login form shows required message & 01\\
+TC-AUTH-18 & Authentication & login is case-insensitive on email & 01\\
+TC-AUTH-19 & Authentication & logout clears the session and protected pages redirect to login & 01\\
+TC-AUTH-20 & Authentication & session survives a page reload & 01\\
+TC-AUTH-21 & Authentication & login redirects back to the page the user originally wanted & 01\\
+TC-AUTH-22 & Authentication & unknown route shows 404 page & 01\\
+TC-AUTH-23 & Authentication & API health endpoint is reachable & 01\\
+\midrule
+TC-CART-01 & Cart & guest clicking ``Add to cart'' is sent to login and returned to the product afterwards & 04\\
+TC-CART-02 & Cart & adding a product updates the cart badge and the cart page & 04\\
+TC-CART-03 & Cart & adding the same product twice merges into one line & 04\\
+TC-CART-04 & Cart & quantity can be increased and decreased in the cart; totals recalculate & 04\\
+TC-CART-05 & Cart & removing the last item shows the empty cart & 04\\
+TC-CART-06 & Cart & cannot add more than the available stock (Testing Basics has 3) & 04\\
+TC-CART-07 & Cart & boundary - exactly the available stock (3) is accepted & 04\\
+TC-CART-08 & Cart & boundary - quantity 11 and 0 are rejected & 04\\
+TC-CART-09 & Cart & boundary - 10 units is the maximum per product & 04\\
+TC-CART-10 & Cart & cart is stored on the server and survives logout/login & 04\\
+TC-CART-11 & Cart & carts are private - another user starts with an empty cart & 04\\
+TC-CART-12 & Cart & when an admin deletes a product it disappears from carts & 04\\
+TC-CART-13 & Cart & the server refuses an 11th unit added in a second request (bypassing the product page) & 04\\
+\midrule
+TC-E2E-01 & Checkout / E2E & full purchase journey - register, search, add to cart, pay by card, view order & 05\\
+TC-E2E-02 & Checkout / E2E & cash on delivery order needs no card details & 05\\
+TC-E2E-03 & Checkout / E2E & coupon SAVE10 reduces the total correctly & 05\\
+TC-E2E-04 & Checkout / E2E & invalid coupon is rejected and totals are unchanged & 05\\
+TC-E2E-05 & Checkout / E2E & FLAT50 is rejected below its \$200 minimum and accepted above it & 05\\
+TC-E2E-06 & Checkout / E2E & shipping fee of \$10 applies below the free-shipping threshold & 05\\
+TC-E2E-07 & Checkout / E2E & boundary - shipping flips from \$10 to free as the subtotal crosses \$100 & 05\\
+TC-E2E-08 & Checkout / E2E & checkout form validation - empty form shows every field error & 05\\
+TC-E2E-09 & Checkout / E2E & ZIP with 4 digits (boundary below 5) & 05\\
+TC-E2E-10 & Checkout / E2E & phone with 9 digits & 05\\
+TC-E2E-11 & Checkout / E2E & street shorter than 5 chars & 05\\
+TC-E2E-12 & Checkout / E2E & card number with 15 digits & 05\\
+TC-E2E-13 & Checkout / E2E & expiry month 13 & 05\\
+TC-E2E-14 & Checkout / E2E & CVV with 2 digits & 05\\
+TC-E2E-15 & Checkout / E2E & an expired card passes the UI format check but is rejected by the server & 05\\
+TC-E2E-16 & Checkout / E2E & declined card - error shown, cart kept, stock and orders unchanged & 05\\
+TC-E2E-17 & Checkout / E2E & empty cart cannot be checked out & 05\\
+TC-E2E-18 & Checkout / E2E & stock conflict - last units bought by someone else while in my cart & 05\\
+TC-E2E-19 & Checkout / E2E & order list and detail show the placed order with line items & 05\\
+TC-E2E-20 & Checkout / E2E & order history is empty for a new customer & 05\\
+TC-E2E-21 & Checkout / E2E & cancelling a placed order restores stock & 05\\
+TC-E2E-22 & Checkout / E2E & dismissing the cancel confirmation keeps the order & 05\\
+TC-E2E-23 & Checkout / E2E & a cancelled order cannot be cancelled again (API state rule) & 05\\
+TC-E2E-24 & Checkout / E2E & double-clicking ``Place order'' creates only one order & 05\\
+TC-E2E-25 & Checkout / E2E & boundary - an order of exactly \$100.00 ships free; shipping is decided after the discount & 05\\
+TC-E2E-26 & Checkout / E2E & boundary - FLAT50 is accepted at exactly its \$200.00 minimum & 05\\
+TC-E2E-27 & Checkout / E2E & stock conflict at checkout tells the customer how many units are left & 05\\
+\midrule
+TC-MET-01 & Metamorphic & changing the letter case of a search term does not change the result set & 10\\
+TC-MET-02 & Metamorphic & making a search term longer can only shrink the result set (subset relation) & 10\\
+TC-MET-03 & Metamorphic & sorting by price ascending is the reverse of sorting descending & 10\\
+TC-MET-04 & Metamorphic & concatenating all pages gives the full list for every page size & 10\\
+TC-MET-05 & Metamorphic & the categories partition the catalogue (disjoint, union = all) & 10\\
+TC-MET-06 & Metamorphic & splitting a price range in two gives the same products as the whole range & 10\\
+TC-MET-07 & Metamorphic & the in-stock filter equals the full list minus out-of-stock products, for every category & 10\\
+TC-MET-08 & Metamorphic & the UI shows the same products as the API for the same query, and the case relation holds in the UI & 10\\
+TC-MET-09 & Metamorphic & adding 2 units at once gives the same cart as adding 1 unit twice & 10\\
+TC-MET-10 & Metamorphic & the order in which items are added does not change any total & 10\\
+TC-MET-11 & Metamorphic & doubling every quantity doubles the subtotal and the percentage discount & 10\\
+TC-MET-12 & Metamorphic & adding an item and removing it again restores the original cart (inverse operations) & 10\\
+TC-MET-13 & Metamorphic & placing an order and cancelling it restores stock and revenue (inverse operations) & 10\\
+TC-MET-14 & Metamorphic & the same cart priced three ways (checkout page, preview API, placed order) gives the same totals & 10\\
+\midrule
+TC-NAV-01 & Page flow & guest moves between the login and register forms with their links and the navbar & 12\\
+TC-NAV-02 & Page flow & guest opening /cart logs in and is returned to /cart & 12\\
+TC-NAV-03 & Page flow & guest opening /checkout logs in and is returned to /checkout & 12\\
+TC-NAV-04 & Page flow & guest opening /profile logs in and is returned to /profile & 12\\
+TC-NAV-05 & Page flow & admin deep link to /admin survives login; navbar reaches Admin and Profile & 12\\
+TC-NAV-06 & Page flow & guest opening an order link is sent to login (route guard on /orders/:id) & 12\\
+TC-NAV-07 & Page flow & cart links - product name opens the product, empty cart offers ``Continue shopping'' & 12\\
+TC-NAV-08 & Page flow & checkout with an empty cart offers a ``Shop now'' link back to the catalogue & 12\\
+\midrule
+TC-NEG-B01 & Negative & weak password / bad email accepted by UI rules are still rejected by the server & 07\\
+TC-NEG-B02 & Negative & NoSQL-injection style login payload is rejected & 07\\
+TC-NEG-B03 & Negative & cart quantity edge values are rejected server-side (0, 11, 1.5, ``2'', -1) & 07\\
+TC-NEG-B04 & Negative & invalid or unknown ids give 400 / 404, not 500 & 07\\
+TC-NEG-B05 & Negative & a normal user cannot create, edit or delete products (403) & 07\\
+TC-NEG-B06 & Negative & unauthenticated calls to protected endpoints return 401 & 07\\
+TC-NEG-B07 & Negative & admin product API validation (price, stock, category, name) & 07\\
+TC-NEG-B08 & Negative & price/total sent by the client are ignored - the server prices from the database & 07\\
+TC-NEG-B09 & Negative & checkout API validation (address, phone, zip, card, payment method) & 07\\
+TC-NEG-B10 & Negative & review API validation (rating range, comment length, purchase required) & 07\\
+TC-NEG-B11 & Negative & list query edge values - bad price filter 400, huge limit capped, page 0 treated as 1 & 07\\
+TC-NEG-B12 & Negative & malformed JSON body returns a client error, not a crash & 07\\
+TC-NEG-B13 & Negative & each password rule is enforced by the server on its own (no digit, no letter, 7 chars) & 07\\
+TC-NEG-N01 & Negative & product list request aborted $\rightarrow$ error + Retry recovers & 07\\
+TC-NEG-N02 & Negative & server error 500 on product list shows the error message & 07\\
+TC-NEG-N03 & Negative & login request aborted shows a network error and keeps the user on the form & 07\\
+TC-NEG-N04 & Negative & registration request aborted shows a network error and creates no account & 07\\
+TC-NEG-N05 & Negative & order placement fails mid-checkout $\rightarrow$ error shown, no order created, cart intact, retry succeeds & 07\\
+TC-NEG-N06 & Negative & cart page request aborted shows an error with Retry & 07\\
+TC-NEG-N07 & Negative & add-to-cart request aborted shows an error and the cart badge is unchanged & 07\\
+TC-NEG-N08 & Negative & slow network - loading indicator is shown, then the data appears & 07\\
+TC-NEG-N09 & Negative & order list server error 500 shows error and Retry & 07\\
+TC-NEG-N10 & Negative & offline mode (browser context offline) shows a network error & 07\\
+TC-NEG-S01 & Negative & Guest visiting /cart is redirected to login & 07\\
+TC-NEG-S02 & Negative & Guest visiting /checkout is redirected to login & 07\\
+TC-NEG-S03 & Negative & Guest visiting /orders is redirected to login & 07\\
+TC-NEG-S04 & Negative & Guest visiting /profile is redirected to login & 07\\
+TC-NEG-S05 & Negative & Guest visiting /admin is redirected to login & 07\\
+TC-NEG-S06 & Negative & a normal user opening /admin sees 403 and no admin data & 07\\
+TC-NEG-S07 & Negative & tampering localStorage role to ``admin'' shows the admin UI but the server still refuses & 07\\
+TC-NEG-S08 & Negative & corrupt token $\rightarrow$ 401 $\rightarrow$ session cleared and redirected with ``expired'' message & 07\\
+TC-NEG-S09 & Negative & expired (but correctly signed) token is rejected & 07\\
+TC-NEG-S10 & Negative & token signed with the wrong secret and role=admin is rejected (forgery) & 07\\
+TC-NEG-S11 & Negative & removing the token mid-session blocks the next protected navigation & 07\\
+TC-NEG-S12 & Negative & IDOR - a user cannot open another user's order (UI and API) & 07\\
+TC-NEG-S13 & Negative & IDOR - a user cannot cancel another user's order & 07\\
+TC-NEG-S14 & Negative & a deleted user's still-valid token no longer works & 07\\
+\midrule
+TC-PROD-01 & Catalogue & first page shows 8 of 12 products with pager & 03\\
+TC-PROD-02 & Catalogue & pagination - next page shows the remaining 4 products & 03\\
+TC-PROD-03 & Catalogue & search by name (case-insensitive, partial) & 03\\
+TC-PROD-04 & Catalogue & search with no match shows empty state & 03\\
+TC-PROD-05 & Catalogue & search treats regex characters literally (no crash) & 03\\
+TC-PROD-06 & Catalogue & filter by category & 03\\
+TC-PROD-07 & Catalogue & filter by price range (inclusive bounds) & 03\\
+TC-PROD-08 & Catalogue & sort by price ascending and descending & 03\\
+TC-PROD-09 & Catalogue & ``In stock'' filter hides out-of-stock products & 03\\
+TC-PROD-10 & Catalogue & stock badges - out of stock and low stock & 03\\
+TC-PROD-11 & Catalogue & combined filters (category + search) & 03\\
+TC-PROD-12 & Catalogue & product card opens the detail page & 03\\
+TC-PROD-13 & Catalogue & out-of-stock product cannot be added (button disabled) & 03\\
+TC-PROD-14 & Catalogue & unknown product id shows an error on the detail page & 03\\
+\midrule
+TC-PROF-01 & Profile & user can update name, phone and address; change persists in the database & 02\\
+TC-PROF-02 & Profile & validation - name too short & 02\\
+TC-PROF-03 & Profile & validation - phone must be 10 digits & 02\\
+TC-PROF-04 & Profile & password can be changed and the new password works for login & 02\\
+TC-PROF-05 & Profile & wrong current password blocks the password change & 02\\
+TC-PROF-06 & Profile & weak new password is rejected & 02\\
+\midrule
+TC-REV-01 & Reviews & a customer who bought a product can review it and the rating updates & 03\\
+TC-REV-02 & Reviews & a customer who did not buy the product cannot review it & 03\\
+TC-REV-03 & Reviews & guests do not see the review form & 03\\
+TC-REV-04 & Reviews & a second review of the same product is rejected & 03\\
+\midrule
+TC-ROB-01 & Robustness & six simultaneous registrations with the same email $\rightarrow$ exactly one account, no 500 & 08\\
+TC-ROB-02 & Robustness & the same cart submitted six times at the same moment creates only one order & 08\\
+TC-ROB-03 & Robustness & (control) two customers racing for the last units - stock never goes negative & 08\\
+TC-ROB-04 & Robustness & simultaneous add-to-cart requests never produce a server error or exceed 10 units & 08\\
+TC-ROB-05 & Robustness & cancelling the same order six times at the same moment restores stock only once & 08\\
+TC-ROB-06 & Robustness & checkout with a numeric full name / street & 08\\
+TC-ROB-07 & Robustness & checkout with shippingAddress = null & 08\\
+TC-ROB-08 & Robustness & product description sent as an object & 08\\
+TC-ROB-09 & Robustness & product price below one cent (0.005) & 08\\
+TC-ROB-10 & Robustness & review comment sent as an object & 08\\
+TC-ROB-11 & Robustness & profile address sent as an object & 08\\
+TC-ROB-12 & Robustness & passwords longer than 72 bytes must not be silently truncated (bcrypt limit) & 08\\
+TC-ROB-13 & Robustness & product names with HTML/script are rendered as text, not executed (XSS) & 08\\
+TC-ROB-14 & Robustness & an order keeps the price paid even if the admin changes the product price later & 08\\
+\midrule
+TC-SR-01 & Session replay & a token captured before logout is rejected after logout & 09\\
+TC-SR-02 & Session replay & a session copied to another browser stops working when the victim logs out & 09\\
+TC-SR-03 & Session replay & a token issued before a password change is rejected afterwards & 09\\
+TC-SR-04 & Session replay & a captured login request stops working after the password is changed & 09\\
+TC-SR-05 & Session replay & replaying a captured checkout request does not create a second order & 09\\
+TC-SR-06 & Session replay & replaying a captured cancel request does not restore stock twice & 09\\
+TC-SR-07 & Session replay & replaying a captured review submission does not add a second review & 09\\
+TC-SR-08 & Session replay & replaying a captured admin status change does not apply it twice & 09\\
+\midrule
+TC-WF-01 & Multi-actor workflow & order lifecycle across customer and admin - order, ship, deliver, then review & 11\\
+TC-WF-02 & Multi-actor workflow & restock workflow - out of stock, admin restocks, customer buys & 11\\
+TC-WF-03 & Multi-actor workflow & admin changes the price while the item is in a customer cart - customer pays the current price & 11\\
+TC-WF-04 & Multi-actor workflow & admin deletes a product while the customer is on the checkout page - no order is created & 11\\
+TC-WF-05 & Multi-actor workflow & customer cancels while the admin has the order open - the admin cannot ship a cancelled order & 11\\
+TC-WF-06 & Multi-actor workflow & session expires in the middle of checkout - user logs in again and completes the order with the cart intact & 11\\
+\bottomrule
+\end{longtable}
+\endgroup
+Total: 216 test cases per browser, 648 executions across the three browsers. The \emph{Spec} column is the spec file number (\code{tests/specs/NN-*.spec.js}).
+
+% =====================================================================
+\section{Bug reports}
+\label{sec:bugs}
+Each defect is recorded with the template \emph{ID, title, severity, test case, steps, expected, actual, cause, suggested fix, status}. Failed runs keep a screenshot and a Playwright trace in \code{tests/test-results/}.
+
+\newcommand{\bugtable}[9]{%
+\par\noindent\textbf{#1 -- #2}\par\nopagebreak\vspace{2pt}
+\noindent{\small
+\begin{tabularx}{\textwidth}{@{}>{\bfseries}p{2.6cm} X@{}}
+\toprule
+Severity & #3\\
+Found by & #4\\
+Steps & #5\\
+Expected & #6\\
+Actual & #7\\
+Cause / fix & #8\\
+Status & #9\\
+\bottomrule
+\end{tabularx}}\par\vspace{8pt}}
+
+\bugtable{BUG-001}{Malformed JSON request body returns 500 instead of 400}
+{Low--Medium (wrong status code, noisy server log; no data impact)}
+{TC-NEG-B12 (bypass: a request the UI can never produce)}
+{\code{POST /api/auth/login} with \code{Content-Type: application/json} and body \code{\{"email": }}
+{\code{400 Bad Request} with a clear message}
+{\code{500 Internal server error}; stack trace printed on the server}
+{The global error handler ignored the status set by the body parser. It now passes 4xx errors through (\code{Malformed JSON body}).}
+{\passtxt{Fixed} -- TC-NEG-B12 passes on all three browsers}
+
+\bugtable{BUG-002}{One cart can be turned into several orders by simultaneous checkout requests}
+{\failtxt{High} (customer charged and stock removed several times)}
+{TC-ROB-02 (concurrency / error guessing)}
+{Put 1 item in the cart, then send 6 \code{POST /api/orders} requests at the same moment}
+{Exactly one order (201); the other requests are refused}
+{Several \code{201 Created} responses (up to all 6 orders from one cart); stock reduced once per order. Timing-dependent: it does not reproduce on every run.}
+{Checkout reads the cart, reserves stock, creates the order and only then deletes the cart; the steps are not atomic. Fix: claim the cart atomically first (\code{findOneAndDelete}) or use a transaction / idempotency key. The UI disables the button after one click, so TC-E2E-24 passes; the weakness is only visible through the API.}
+{\failtxt{Open}}
+
+\bugtable{BUG-003}{Simultaneous registrations with the same email cause server errors}
+{Medium}
+{TC-ROB-01}
+{Send 6 identical \code{POST /api/auth/register} requests at once}
+{One \code{201}, five \code{409 Email already registered}}
+{\code{201, 500, 500, 500, 500, 500}}
+{The ``email exists?'' check and the insert are separate steps; the unique index rejects later inserts and the duplicate-key error (code 11000) is not handled. Fix: map error 11000 to 409.}
+{\failtxt{Open}}
+
+\bugtable{BUG-004}{Wrong data types make the server answer 500 instead of 400}
+{Medium (poor error handling; lets an attacker probe for crashes)}
+{TC-ROB-06 to TC-ROB-11 (error guessing, UI bypass)}
+{Send numbers / objects / \code{null} where strings are expected}
+{\code{400} with a validation message}
+{\code{500} for: numeric \code{fullName}/\code{street} in checkout (06); \code{shippingAddress: null} (07); product \code{description} as an object (08); product price \code{0.005}, below the promised 0.01 minimum (09); review \code{comment} as an object (10); profile \code{address} as an object (11)}
+{Validation checks length or presence but not the type, and some rules exist only in the Mongoose schema, so the failure surfaces as an unhandled cast/TypeError. Fix: check \code{typeof} for every string field, validate the price minimum in the route and map Mongoose validation/cast errors to 400.}
+{\failtxt{Open}}
+
+\bugtable{BUG-005}{Passwords are silently truncated at 72 bytes}
+{Medium (security)}
+{TC-ROB-12 (boundary analysis on a library limit)}
+{Register with an 85-character password, then log in with the same first 72 characters and a different ending}
+{Login refused (401), or registration rejects over-long passwords}
+{Login succeeds (200): bcrypt only uses the first 72 bytes}
+{Reject passwords longer than 72 bytes at registration, or pre-hash them.}
+{\failtxt{Open}}
+
+\bugtable{BUG-006}{``Session expired'' redirect is sometimes lost on WebKit}
+{Low (the user is still logged out and sent to login; only the explanation is missing)}
+{TC-NEG-S08 (corrupt token) and TC-NEG-S09 (expired token), session-data technique, cross-browser run -- WebKit only}
+{Put an invalid or expired token in \code{localStorage}, open \code{/orders}}
+{Session cleared, redirect to \code{/login?expired=1} with the message ``Session expired''}
+{Session cleared, but the page ends on \code{/login?next=\%2Forders} without the message. Repeating each test 20 times: S08 19/20 and S09 18/20 passed on WebKit; 20/20 on Chromium and Firefox.}
+{Two requests (navbar cart count and order list) both receive 401. The first clears the session and starts a full page load to \code{/login?expired=1}. The second triggers a React re-render, and \code{<Protected>}, now seeing no token, performs a client-side \code{<Navigate>} to \code{/login?next=...}, which in WebKit can cancel the pending page load. Fix: use a single redirect path for 401 responses.}
+{\failtxt{Open}}
+
+\bugtable{BUG-007}{Session tokens cannot be revoked: logout and password change leave old tokens valid}
+{\failtxt{High} (security: a stolen token gives full account access for up to 1 hour and the victim cannot end it)}
+{TC-SR-01, TC-SR-02, TC-SR-03 (session replay), all three browsers}
+{(1) Log in, copy \code{token} from \code{localStorage}, log out, call \code{GET /api/orders} with the copy. (2) Copy the browser storage into a second browser, log out in the first, reload the second. (3) Change the password, then use the token issued before the change}
+{\code{401} in all three cases; the second browser is sent to the login page}
+{\code{200} in all three cases; the second browser still shows the victim's orders after the victim logged out}
+{JWTs are stateless and logout only deletes the token in the browser; a password change does not invalidate earlier tokens. Fix: store a \code{tokenVersion} on the user, include it in the token, check it in the \code{auth} middleware and increment it on logout and password change (or keep a deny-list until expiry).}
+{\failtxt{Open}}
+
+\paragraph{Other findings.}
+\begin{itemize}
+  \item \textbf{NOTE-001 (fixed):} after a profile update the navigation bar kept the old name until a reload. Found while writing TC-PROF-01; fixed with a \code{session-changed} event. TC-PROF-01 now asserts the update.
+  \item \textbf{Test-code defect (not an application bug):} TC-AUTH-20 first failed because the test reloaded the page before the login redirect finished. Fixed by waiting for the logged-in state. A failing test is not automatically an application bug; each failure was reproduced by hand before being reported.
+  \item \textbf{Investigated, not reproduced:} TC-ROB-05 (cancel the same order 6 times at once) failed once in an early run with 2 parallel requests but passed 15 of 15 times with 6. It is kept as a regression guard and is not reported as a bug.
+  \item \textbf{Control tests:} TC-ROB-03 (two buyers racing for the last units -- stock never negative), TC-ROB-04 (parallel add-to-cart never exceeds 10), TC-ROB-13 (HTML in a product name is shown as text -- no XSS) and TC-ROB-14 (an order keeps the price paid after a price change) pass. They show that the robustness spec can tell correct behaviour from defects.
+\end{itemize}
+
+% =====================================================================
+\section{Test execution summary}
+\label{sec:results}
+The complete suite was executed on 30 November 2026 with \code{npx playwright test} (all 12 spec files, 3 browsers, one worker, no retries). The run took 14.1 minutes.
+
+\subsection{Overall result}
+\begin{center}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\textbf{Executions} & \textbf{Passed} & \textbf{Failed} & \textbf{Flaky} & \textbf{Skipped} & \textbf{Pass rate}\\
+\midrule
+648 (216 cases $\times$ 3 browsers) & \passtxt{611} & \failtxt{37} & 0 & 0 & \textbf{94.3\%}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\small
+\begin{tabular}{@{}llrr@{}}
+\toprule
+\textbf{Group} & \textbf{Specs} & \textbf{Passed} & \textbf{Rate}\\
+\midrule
+Required workflows and negative cases & 01--07 & 424 / 426 & 99.5\%\\
+Access control, session replay, metamorphic, multi-actor, page flow & 09--12 & 171 / 180 & 95.0\%\\
+Robustness (designed to find defects) & 08 & 16 / 42 & 38.1\%\\
+\bottomrule
+\end{tabular}
+\end{center}
+36 of the 37 failures are caused by application defects reported in Section~\ref{sec:bugs}. The remaining one (TC-E2E-02 on Firefox) was a one-off connection error to the development server that passed 20/20 when repeated. No failure was caused by the test code.
+
+\subsection{Results per spec file and browser}
+\begin{center}
+\small
+\begin{tabular}{@{}llrcccr@{}}
+\toprule
+\textbf{Spec} & \textbf{Area} & \textbf{Cases} & \textbf{Chromium} & \textbf{Firefox} & \textbf{WebKit} & \textbf{Passed}\\
+\midrule
+01-auth & Registration, login, session & 23 & 23/23 & 23/23 & 23/23 & 69/69\\
+02-profile & Profile and password edit & 6 & 6/6 & 6/6 & 6/6 & 18/18\\
+03-products & Catalogue, reviews & 18 & 18/18 & 18/18 & 18/18 & 54/54\\
+04-cart & Cart & 13 & 13/13 & 13/13 & 13/13 & 39/39\\
+05-checkout-e2e & Checkout, orders, E2E journey & 27 & 27/27 & \failtxt{26}/27 & 27/27 & 80/81\\
+06-admin & Admin products, orders & 18 & 18/18 & 18/18 & 18/18 & 54/54\\
+07-negative & Session-data, bypass, network & 37 & 37/37 & 37/37 & \failtxt{36}/37 & 110/111\\
+08-robustness & Concurrency, wrong types & 14 & \failtxt{5}/14 & \failtxt{5}/14 & \failtxt{6}/14 & 16/42\\
+09-access-control & Access matrix, session replay & 32 & \failtxt{29}/32 & \failtxt{29}/32 & \failtxt{29}/32 & 87/96\\
+10-metamorphic & Metamorphic relations & 14 & 14/14 & 14/14 & 14/14 & 42/42\\
+11-workflows & Multi-actor workflows & 6 & 6/6 & 6/6 & 6/6 & 18/18\\
+12-page-flow & Navigation transitions & 8 & 8/8 & 8/8 & 8/8 & 24/24\\
+\midrule
+\textbf{Total} & & \textbf{216} & \textbf{204/216} & \textbf{203/216} & \textbf{204/216} & \textbf{611/648}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Failures mapped to defects}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l X l r@{}}
+\toprule
+\textbf{Bug} & \textbf{Title} & \textbf{Failing cases} & \textbf{Failures}\\
+\midrule
+BUG-002 & Simultaneous checkouts create several orders (High) & TC-ROB-02 (Chromium, Firefox) & 2\\
+BUG-003 & Simultaneous registrations return 500 & TC-ROB-01 (all) & 3\\
+BUG-004 & Wrong data types return 500 & TC-ROB-06..11 (all) & 18\\
+BUG-005 & Passwords truncated at 72 bytes & TC-ROB-12 (all) & 3\\
+BUG-006 & Session-expired redirect lost on WebKit & TC-NEG-S09 (WebKit) & 1\\
+BUG-007 & Session tokens cannot be revoked (High) & TC-SR-01..03 (all) & 9\\
+-- & Environment: dev server unreachable once (not a bug) & TC-E2E-02 (Firefox) & 1\\
+\midrule
+\textbf{Total} & & & \textbf{37}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Results per requirement}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+\textbf{Req} & \textbf{Area} & \textbf{Result}\\
+\midrule
+R1--R10 & Registration, login, profile, catalogue, cart, checkout, orders, reviews, admin & \passtxt{Pass} on all three browsers (one environment error)\\
+R11 & Unauthorised access (session-data technique) & \passtxt{Pass}, except intermittent BUG-006 on WebKit. Access is still denied; only the message is lost\\
+R12 & Server-side validation (bypass technique) & \passtxt{Pass} on all three browsers\\
+R13 & Network failures & \passtxt{Pass} on all three browsers\\
+R14 & Robustness & \failtxt{16/42} -- open defects BUG-002 to BUG-005\\
+R15 & Access-control matrix, escalation, data exposure & \passtxt{Pass} -- all 24 on all three browsers\\
+R16 & Session replay & Requests: \passtxt{Pass}; tokens: \failtxt{Fail} (BUG-007)\\
+R17 & Multi-actor workflows & \passtxt{Pass} -- all 6 on all three browsers\\
+R18 & Page flow & \passtxt{Pass}; 11/11 pages, 31/31 transitions covered\\
+R4--R6 & Metamorphic relations & \passtxt{Pass} -- all 14 on all three browsers\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Test-suite quality}
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Measurement} & \textbf{Before} & \textbf{After}\\
+\midrule
+Page-flow transition coverage & 18/31 (58.1\%) & \textbf{31/31 (100\%)}\\
+Mutation score (35 mutants) & 28/35 (80.0\%) & \textbf{34/34 non-equivalent (100\%)}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{HTML report}
+Figure~\ref{fig:report} shows the Playwright HTML report of this run (\code{npx playwright show-report}). It lists every execution with its browser, duration, screenshot and trace.
+
+\begin{figure}[H]
+\centering
+\IfFileExists{html-report.png}{\includegraphics[width=\textwidth]{html-report.png}}{\fbox{\parbox[c][4cm][c]{0.9\textwidth}{\centering Upload \texttt{html-report.png} to Overleaf}}}
+\caption{Playwright HTML report of the final run: 648 executions, 611 passed, 37 failed, 0 flaky.}
+\label{fig:report}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\IfFileExists{html-report-failures.png}{\includegraphics[width=0.92\textwidth,height=0.85\textheight,keepaspectratio]{html-report-failures.png}}{\fbox{\parbox[c][4cm][c]{0.9\textwidth}{\centering Upload \texttt{html-report-failures.png} to Overleaf}}}
+\caption{The 37 failed executions (filter \texttt{s:failed}).}
+\end{figure}
+
+% =====================================================================
+\section{Repository and installation}
+\textbf{Repository:} \url{https://github.com/areen-patil/ST_FinalProj}
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Prerequisite} & \textbf{Version} & \textbf{Notes}\\
+\midrule
+Node.js + npm & 18 or newer (tested on 24) & \url{https://nodejs.org}\\
+MongoDB Community Server & 6 or newer (tested on 7.0) & on \code{mongodb://127.0.0.1:27017}\\
+Git & any & to clone the repository\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+MongoDB can be installed with the official installer (\url{https://www.mongodb.com/try/download/community}), with Docker (\code{docker run -d -p 27017:27017 mongo:7}), or run from the portable zip (\code{bin/mongod --dbpath data}).
+
+\begin{lstlisting}[language=bash]
+git clone https://github.com/areen-patil/ST_FinalProj.git
+cd ST_FinalProj
+npm run install:all            # root, server and client dependencies
+npm run dev                    # web http://localhost:5174, API http://localhost:5001
+
+cd tests
+npm install                    # Playwright test runner
+npx playwright install         # Chromium, Firefox, WebKit
+npx playwright test            # full suite on all three browsers
+npx playwright show-report     # HTML report
+npm run flow                   # page-flow coverage  -> PAGE_FLOW_COVERAGE.md
+npm run mutation               # mutation testing    -> MUTATION_RESULTS.md
+\end{lstlisting}
+Seeded administrator: \code{admin@shopease.com} / \code{Admin@123}.
+
+% =====================================================================
+\section{Conclusion}
+We built an automated Playwright suite of 216 end-to-end test cases for the ShopEase MERN application and executed it on Chromium, Firefox and WebKit (648 executions). The suite covers registration and authentication, record creation and editing with database verification, and the complete purchase workflow. Negative and edge cases were generated with both client-side techniques: \emph{session-data based} (tampered, expired, forged and missing tokens) and \emph{bypass} (direct API calls that skip UI validation). Network failures were injected with request interception. On top of the brief, the suite applies:
+\begin{itemize}
+  \item an access-control matrix over every endpoint and role;
+  \item session-replay tests;
+  \item metamorphic relations for search, sorting, pagination and pricing;
+  \item multi-actor workflows with a customer and an admin in parallel browser sessions;
+  \item concurrency tests.
+\end{itemize}
+
+The required workflows passed 424 of 426 executions. The suite found seven defects: one was fixed during development (BUG-001) and six remain open. The two most serious are:
+\begin{itemize}
+  \item \textbf{BUG-002:} simultaneous checkout requests turn one cart into several orders. The UI hides it by disabling the button.
+  \item \textbf{BUG-007:} logout and password changes do not invalidate session tokens, so a stolen token keeps working.
+\end{itemize}
+Both are visible only through the bypass and session-replay techniques. Running on three engines found BUG-006, which appears only in WebKit.
+
+We also measured the suite itself. Page-flow coverage rose from 58.1\% to 100\% of the UI's 31 transitions after adding navigation tests. Mutation testing with 35 injected faults initially detected 80\%. Analysing the survivors exposed six real gaps: two untested exact pricing boundaries, two server rules hidden behind client-side checks, a missing state-machine check and an unchecked error message. After closing them, every non-equivalent mutant is detected.
+
+Lessons learned:
+\begin{itemize}
+  \item Client-side checks improve usability but are not security. Every rule must be checked again on the server, and the bypass and session-data techniques are an efficient way to verify this. Mutation testing showed the same lesson from the other side: client checks had hidden two untested server rules.
+  \item A passing suite is not necessarily a strong suite. Coverage of the navigation graph and mutation analysis both pointed to concrete missing tests.
+  \item Metamorphic relations give useful oracles where exact expected values are hard to state, and they survive changes to the test data.
+  \item Assertions on database side effects (stock, orders, cart) catch problems that assertions on screen text miss.
+  \item Isolated, resettable test data and auto-waiting assertions keep a 648-execution suite deterministic (0 flaky tests in the final run).
+  \item A failing test must be reproduced before it is reported. One early failure was a timing error in the test itself, and one final-run failure was an environment glitch; neither is an application bug.
+\end{itemize}
+
+\end{document}

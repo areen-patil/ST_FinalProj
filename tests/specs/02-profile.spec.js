@@ -1,5 +1,5 @@
 // Requirement area: editing an existing record (user profile) -> database update.
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 import { resetDb, apiRegister, setSession, loginViaUI, API, auth } from '../helpers.js';
 
 let user;

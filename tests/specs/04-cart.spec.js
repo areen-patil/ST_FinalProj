@@ -1,6 +1,6 @@
 // Requirement area: shopping cart (server-side, per user) - add / edit / remove records.
 // Techniques: boundary value analysis on quantity (1..10) and stock, state persistence checks.
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 import { resetDb, apiRegister, setSession, getProduct, apiAddToCart, loginViaUI, API, auth } from '../helpers.js';
 
 let user;
@@ -142,4 +142,16 @@ test('TC-CART-12: when an admin deletes a product it disappears from carts', asy
   await setSession(page, user);
   await page.goto('/cart');
   await expect(page.getByTestId('cart-empty')).toBeVisible();
+});
+
+// ---- added after mutation analysis (mutant M13 survived: the product page blocks an 11th unit in the browser,
+// so the server's own limit was never reached by TC-CART-09) ----
+test('TC-CART-13: the server refuses an 11th unit added in a second request (bypassing the product page)', async ({ request }) => {
+  const p = await getProduct(request, 'Cotton T-Shirt');
+  expect((await request.post(`${API}/cart/items`, { headers: auth(user), data: { productId: p._id, qty: 6 } })).status()).toBe(201);
+  const over = await request.post(`${API}/cart/items`, { headers: auth(user), data: { productId: p._id, qty: 5 } }); // 6 + 5 = 11
+  expect(over.status()).toBe(400);
+  expect((await over.json()).error).toContain('Maximum 10');
+  expect((await request.post(`${API}/cart/items`, { headers: auth(user), data: { productId: p._id, qty: 4 } })).status()).toBe(201); // 6 + 4 = 10
+  expect((await (await request.get(`${API}/cart`, { headers: auth(user) })).json()).count).toBe(10);
 });

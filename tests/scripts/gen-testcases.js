@@ -19,9 +19,9 @@ for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.spec.js')).sort()
   rows.push([`TC-NEG-S0${i + 1}`, `Guest visiting ${r} is redirected to login`, '07-negative-client-side.spec.js']));
 
 rows.sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
-const area = (id) => ({ AUTH: 'Authentication', PROF: 'Profile', PROD: 'Catalogue', REV: 'Reviews', CART: 'Cart', E2E: 'Checkout / E2E', ADM: 'Admin', NEG: 'Negative (client-side)', ROB: 'Robustness' }[id.split('-')[1]] || '');
+const area = (id) => ({ AUTH: 'Authentication', PROF: 'Profile', PROD: 'Catalogue', REV: 'Reviews', CART: 'Cart', E2E: 'Checkout / E2E', ADM: 'Admin', NEG: 'Negative (client-side)', ROB: 'Robustness', AC: 'Access control', SR: 'Session replay', MET: 'Metamorphic', WF: 'Multi-actor workflow', NAV: 'Page flow' }[id.split('-')[1]] || '');
 let md = '# ShopEase - Test case list (generated)\n\n| ID | Area | Test case | Spec file |\n|---|---|---|---|\n';
-for (const [id, title, f] of rows) md += `| ${id} | ${area(id)} | ${title.replace(/\|/g, '\\|')} | ${f} |\n`;
+for (const [id, title, f] of rows) md += `| ${id} | ${area(id)} | ${title.replace(/\\'/g, "'").replace(/\|/g, '\\|')} | ${f} |\n`;
 md += `\nTotal: ${rows.length} test cases (per browser).\n`;
 fs.writeFileSync('TEST_CASES.md', md);
 console.log(`Wrote TEST_CASES.md with ${rows.length} rows`);

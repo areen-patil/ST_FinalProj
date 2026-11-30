@@ -1,6 +1,6 @@
 // Requirement area: admin workflows - add / edit / delete records (products) and order state transitions.
 // Techniques: state transition testing (placed -> shipped -> delivered | cancelled), boundary values on forms.
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 import { resetDb, apiRegister, apiLogin, setSession, buy, getProduct, acceptNextDialog, ADMIN, API, auth } from '../helpers.js';
 
 let admin;
@@ -154,4 +154,18 @@ test('TC-ADM-17: user list shows registered customers', async ({ page, request }
   await page.goto('/admin');
   await page.getByTestId('tab-users').click();
   await expect(page.getByTestId('user-row').filter({ hasText: u.email })).toBeVisible();
+});
+
+// ---- added after mutation analysis (mutant M21 survived: no test tried to cancel a shipped order as admin) ----
+test('TC-ADM-18: a shipped order cannot be cancelled by the admin (UI offers only "Mark delivered", API refuses)', async ({ page, request }) => {
+  const customer = await apiRegister(request);
+  const order = await buy(request, customer, 'Wireless Headphones', 1);
+  expect((await request.put(`${API}/admin/orders/${order._id}/status`, { headers: auth(admin), data: { status: 'shipped' } })).status()).toBe(200);
+  await page.goto('/admin');
+  await page.getByTestId('tab-orders').click();
+  await expect(page.getByTestId('admin-order-status')).toHaveText('shipped');
+  await expect(page.getByTestId('mark-cancelled')).toHaveCount(0);
+  const r = await request.put(`${API}/admin/orders/${order._id}/status`, { headers: auth(admin), data: { status: 'cancelled' } });
+  expect(r.status()).toBe(409);
+  expect((await getProduct(request, 'Wireless Headphones')).stock).toBe(24); // stock not restored
 });

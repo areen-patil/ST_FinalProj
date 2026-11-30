@@ -3,7 +3,7 @@
 // Techniques: error guessing (wrong data types), race-condition / concurrency testing,
 // boundary analysis on a library limit (bcrypt 72 bytes), plus two CONTROL tests that should pass
 // (atomic stock reservation, XSS escaping) to show the suite can tell good behaviour from bad.
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 import {
   resetDb, apiRegister, apiLogin, setSession, getProduct, apiAddToCart, apiPlaceOrder, buy,
   uniqueEmail, ADMIN, ADDRESS, VALID_CARD, API, auth,

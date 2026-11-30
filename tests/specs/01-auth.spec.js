@@ -1,6 +1,6 @@
 // Requirement area: user registration and authentication.
 // Techniques: equivalence partitioning + boundary value analysis (form fields), error guessing.
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 import { resetDb, apiRegister, loginViaUI, uniqueEmail, API } from '../helpers.js';
 
 test.beforeEach(async ({ request }) => { await resetDb(request); });

@@ -1,6 +1,6 @@
 // Requirement area: product catalogue (search, filter, sort, pagination, stock display) and reviews.
 // Seed data: 12 products (see server/src/seed.js). Page size = 8.
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 import { resetDb, apiRegister, setSession, buy } from '../helpers.js';
 
 test.beforeEach(async ({ request, page }) => {

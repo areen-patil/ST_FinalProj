@@ -2,9 +2,9 @@
 // with database side effects (stock, orders, cart) verified through the API.
 // Pricing rules: coupon SAVE10 = 10% off; FLAT50 = $50 off if subtotal >= 200; shipping $10 if
 // (subtotal - discount) < 100 else free; tax 5% of (subtotal - discount). Amounts rounded to cents.
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures.js';
 import {
-  resetDb, apiRegister, setSession, getProduct, apiAddToCart, apiPlaceOrder, buy, fillCheckout, acceptNextDialog,
+  resetDb, apiRegister, apiLogin, setSession, getProduct, apiAddToCart, apiPlaceOrder, buy, fillCheckout, acceptNextDialog, ADMIN,
   uniqueEmail, VALID_CARD, DECLINED_CARD, ADDRESS, API, auth,
 } from '../helpers.js';
 
@@ -264,4 +264,55 @@ test('TC-E2E-24: double-clicking "Place order" creates only one order', async ({
   const orders = await (await request.get(`${API}/orders`, { headers: auth(u) })).json();
   expect(orders.orders).toHaveLength(1);
   expect(await stockOf(request, 'Clean Code')).toBe(49);
+});
+
+// ---- added after mutation analysis (mutants M01, M02, M17 survived the first round) ----
+/** An admin-created product with a round price, so carts can hit a pricing boundary exactly. */
+async function boundaryProduct(request, price) {
+  const admin = await apiLogin(request, ADMIN);
+  const r = await request.post(`${API}/products`, { headers: auth(admin), data: { name: `Boundary Item ${price}`, price, stock: 50, category: 'Home' } });
+  expect(r.status()).toBe(201);
+  return (await r.json()).product;
+}
+const previewOf = async (request, u, coupon) => (await request.post(`${API}/cart/preview`, { headers: auth(u), data: coupon ? { coupon } : {} })).json();
+
+test('TC-E2E-25: boundary - an order of exactly $100.00 ships free; shipping is decided after the discount', async ({ page, request }) => {
+  const p = await boundaryProduct(request, 25);
+  const u = await apiRegister(request);
+  await apiAddToCart(request, u, p._id, 3); // $75.00 - below
+  expect((await previewOf(request, u)).shipping).toBe(10);
+  await apiAddToCart(request, u, p._id, 1); // exactly $100.00 - on the boundary
+  expect((await previewOf(request, u)).shipping).toBe(0);
+  expect((await previewOf(request, u, 'SAVE10')).shipping).toBe(10); // $100 - 10% = $90 -> below again
+  await setSession(page, u);
+  await page.goto('/checkout');
+  await expect(page.getByTestId('sum-subtotal')).toHaveText('$100.00');
+  await expect(page.getByTestId('sum-shipping')).toHaveText('$0.00');
+  await expect(page.getByTestId('sum-total')).toHaveText('$105.00');
+});
+
+test('TC-E2E-26: boundary - FLAT50 is accepted at exactly its $200.00 minimum', async ({ page, request }) => {
+  const p = await boundaryProduct(request, 25);
+  const u = await apiRegister(request);
+  await apiAddToCart(request, u, p._id, 8); // exactly $200.00
+  await setSession(page, u);
+  await page.goto('/checkout');
+  await page.getByTestId('coupon-input').fill('FLAT50');
+  await page.getByTestId('coupon-apply').click();
+  await expect(page.getByTestId('coupon-msg')).toHaveText('Coupon applied');
+  await expect(page.getByTestId('sum-discount')).toHaveText('-$50.00');
+  await expect(page.getByTestId('sum-total')).toHaveText('$157.50'); // 150 + free shipping + 7.50 tax
+});
+
+test('TC-E2E-27: stock conflict at checkout tells the customer how many units are left', async ({ request }) => {
+  const a = await apiRegister(request);
+  const b = await apiRegister(request);
+  const p = await getProduct(request, 'Software Testing Basics'); // stock 3
+  await apiAddToCart(request, a, p._id, 2);
+  await apiAddToCart(request, b, p._id, 2);
+  expect((await apiPlaceOrder(request, b)).status()).toBe(201); // stock -> 1
+  const r = await apiPlaceOrder(request, a);
+  expect(r.status()).toBe(409);
+  expect((await r.json()).error).toBe('Insufficient stock for "Software Testing Basics" (only 1 left)');
+  expect(await stockOf(request, 'Software Testing Basics')).toBe(1);
 });

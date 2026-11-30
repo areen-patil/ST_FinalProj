@@ -1,0 +1,120 @@
+// Mutation-testing harness for the E2E suite (no extra dependencies).
+// For each mutant in mutants.js: apply the change to the application source, run the Playwright suite on
+// Chromium (stopping at the first failure), record whether a test failed (mutant KILLED) or all passed
+// (mutant SURVIVED), then restore the original file. Mutation score = killed / (killed + survived).
+//
+// Usage (MongoDB running, from tests/):
+//   npm run mutation                     all mutants
+//   npm run mutation -- M03 M10          only these (merged into the previous results)
+//   npm run mutation -- --resume         skip mutants that already have a result
+// Output: MUTATION_RESULTS.md and results/mutation.json
+//
+// Safety: before a mutant is applied the original file is saved to results/mutation-inprogress.json.
+// If the process is killed mid-run, the next start restores the file from it before doing anything else.
+//
+// Tests that already fail on the unmodified application because of known open defects (BUG-002..BUG-005,
+// BUG-007) are excluded, otherwise they would "kill" every mutant.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { MUTANTS, EQUIVALENT } from './mutants.js';
+
+const ROOT = path.resolve('..');
+const KNOWN_FAILING = 'TC-ROB-(01|02|06|07|08|09|10|11|12)|TC-SR-0[123]';
+const RES_DIR = path.resolve('results');
+const JSON_OUT = path.join(RES_DIR, 'mutation-run.json');
+const STATE = path.join(RES_DIR, 'mutation.json');
+const GUARD = path.join(RES_DIR, 'mutation-inprogress.json');
+fs.mkdirSync(RES_DIR, { recursive: true });
+
+// 0. crash recovery: restore a file left mutated by an interrupted run
+if (fs.existsSync(GUARD)) {
+  const { file, original, id } = JSON.parse(fs.readFileSync(GUARD, 'utf8'));
+  fs.writeFileSync(file, original);
+  fs.rmSync(GUARD);
+  console.log(`Recovered ${path.relative(ROOT, file)} left mutated by an interrupted run (${id}).`);
+}
+
+const args = process.argv.slice(2);
+const only = args.filter((a) => /^M\d+$/.test(a));
+const saved = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : { results: {} };
+const done = saved.results || {};
+let selected = only.length ? MUTANTS.filter((m) => only.includes(m[0])) : MUTANTS;
+if (args.includes('--resume')) selected = selected.filter((m) => !done[m[0]]);
+if (!only.length && !args.includes('--resume')) for (const k of Object.keys(done)) delete done[k]; // full run starts fresh
+
+let current = null; // { file, original }
+const restore = () => { if (current) { fs.writeFileSync(current.file, current.original); fs.rmSync(GUARD, { force: true }); current = null; } };
+process.on('SIGINT', () => { restore(); process.exit(130); });
+process.on('SIGTERM', () => { restore(); process.exit(143); });
+process.on('uncaughtException', (e) => { restore(); console.error(e); process.exit(1); });
+
+function runSuite() {
+  const t0 = Date.now();
+  fs.rmSync(JSON_OUT, { force: true });
+  // run the Playwright CLI through node directly (no shell: the regex contains "|")
+  const cli = path.resolve('node_modules', '@playwright', 'test', 'cli.js');
+  const r = spawnSync(process.execPath, [cli, 'test', '--project=chromium', '--max-failures=1', '--reporter=json', `--grep-invert=${KNOWN_FAILING}`],
+    { cwd: process.cwd(), encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: JSON_OUT }, maxBuffer: 64 * 1024 * 1024 });
+  const secs = Math.round((Date.now() - t0) / 1000);
+  let report = null;
+  try { report = JSON.parse(fs.readFileSync(JSON_OUT, 'utf8')); } catch { /* server did not start */ }
+  if (!report) return { status: 'error', secs, killer: '', detail: (r.stderr || r.stdout || '').slice(-400) };
+  const failed = [];
+  const walk = (s) => { for (const sp of s.specs || []) for (const t of sp.tests) if (t.status === 'unexpected') failed.push(sp.title); (s.suites || []).forEach(walk); };
+  report.suites.forEach(walk);
+  const ran = report.stats.expected + report.stats.unexpected + report.stats.flaky;
+  return { status: failed.length ? 'killed' : 'survived', secs, killer: (failed[0] || '').split(':')[0], ran };
+}
+
+function writeReport(baseline) {
+  // a surviving mutant listed in EQUIVALENT is reported as equivalent and left out of the score
+  const results = MUTANTS.filter(([id]) => done[id]).map(([id]) => (EQUIVALENT[id] && done[id].status === 'survived'
+    ? { ...done[id], status: 'equivalent', killer: EQUIVALENT[id] } : done[id]));
+  fs.writeFileSync(STATE, JSON.stringify({ baseline, results: done }, null, 2));
+  const killed = results.filter((r) => r.status === 'killed').length;
+  const survived = results.filter((r) => r.status === 'survived').length;
+  const equivalent = results.filter((r) => r.status === 'equivalent').length;
+  const valid = killed + survived;
+  const score = valid ? ((100 * killed) / valid).toFixed(1) : '0';
+  let md = `# ShopEase - Mutation testing results\n\nGenerated by \`npm run mutation\` (Chromium, stop at first failure, known-failing tests excluded).\n`;
+  md += `Baseline (unmutated application): ${baseline?.ran ?? '?'} tests passed.\n\n`;
+  md += `| Mutants | Killed | Survived | Equivalent | Not applied / error | Mutation score (killed / non-equivalent) |\n|---|---|---|---|---|---|\n`;
+  md += `| ${results.length} | ${killed} | ${survived} | ${equivalent} | ${results.length - valid - equivalent} | **${score}%** |\n\n`;
+  md += `| ID | File | Operator | Injected fault | Result | Killed by / note | Time |\n|---|---|---|---|---|---|---|\n`;
+  const label = { killed: 'Killed', survived: '**Survived**', equivalent: 'Equivalent' };
+  for (const r of results) md += `| ${r.id} | ${r.file.replace(/^.*\//, '')} | ${r.op} | ${r.desc} | ${label[r.status] || r.status} | ${r.killer || '-'} | ${r.secs}s |\n`;
+  fs.writeFileSync('MUTATION_RESULTS.md', md);
+  return { killed, valid, score };
+}
+
+// 1. baseline: the unmodified application must pass the selected tests
+console.log('Baseline run (no mutation)...');
+const baseline = runSuite();
+if (baseline.status !== 'survived') { console.error('Baseline is not green - fix the suite first.', baseline); process.exit(1); }
+console.log(`Baseline green: ${baseline.ran} tests in ${baseline.secs}s`);
+
+// 2. mutants (results saved after each one)
+for (const [id, file, from, to, op, desc] of selected) {
+  const abs = path.join(ROOT, file);
+  const src = fs.readFileSync(abs, 'utf8');
+  const count = src.split(from).length - 1;
+  if (count !== 1) {
+    done[id] = { id, file, op, desc, status: 'not-applied', secs: 0, killer: `pattern found ${count} times` };
+    console.log(`${id} NOT APPLIED (${count} matches)`);
+    writeReport(baseline);
+    continue;
+  }
+  current = { file: abs, original: src };
+  fs.writeFileSync(GUARD, JSON.stringify({ id, file: abs, original: src }));
+  fs.writeFileSync(abs, src.replace(from, to));
+  let res;
+  try { res = runSuite(); } finally { restore(); }
+  done[id] = { id, file, op, desc, ...res };
+  console.log(`${id} ${res.status.toUpperCase().padEnd(8)} ${String(res.secs).padStart(4)}s  ${res.killer}  - ${desc}`);
+  writeReport(baseline);
+}
+
+// 3. report
+const { killed, valid, score } = writeReport(baseline);
+console.log(`\nMutation score: ${killed}/${valid} = ${score}%`);
